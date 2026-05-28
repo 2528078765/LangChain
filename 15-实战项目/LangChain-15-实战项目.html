@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 实战项目</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 实战项目</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。使用 DeepSeek 作为模型提供商。本章串联前 14 章所有知识，完成三个难度递进的完整 LLM 项目。</p>
+</blockquote>
+
+<hr />
+
+<h2>项目路线图</h2>
+
+<pre><code>项目1: 智能文档问答   →  项目2: 个人AI助手    →  项目3: 全栈知识库
+RAG 基础               Agent + Tools           LangGraph + FastAPI
+难度⭐⭐               难度⭐⭐⭐              难度⭐⭐⭐⭐
+第5、6、8章            第9、10、12章            第6、8、9、10、12、14章
+</code></pre>
+
+<hr />
+
+<h2>项目1：智能文档问答机器人 (PDF QA Bot)</h2>
+
+<h3>需求描述</h3>
+<p>用户可以上传 PDF 文件，通过自然语言提问获取基于文档内容的回答，回答中包含引用来源。</p>
+
+<h3>技术栈</h3>
+
+<table>
+<thead><tr><th>组件</th><th>技术选型</th><th>对应章节</th></tr></thead>
+<tbody>
+<tr><td>模型</td><td><code class="language-python">init_chat_model("deepseek-chat")</code></td><td>第1-2章</td></tr>
+<tr><td>文档加载</td><td><code class="language-python">PyPDFLoader</code></td><td>第6章</td></tr>
+<tr><td>文本分割</td><td><code class="language-python">RecursiveCharacterTextSplitter</code></td><td>第6章</td></tr>
+<tr><td>向量数据库</td><td><code class="language-python">InMemoryVectorStore</code></td><td>第8章</td></tr>
+<tr><td>RAG Chain</td><td><code class="language-python">retriever | prompt | model</code></td><td>第8章</td></tr>
+</tbody>
+</table>
+
+<h3>架构图</h3>
+
+<pre><code>PDF 文件 → PyPDFLoader → TextSplitter → Embeddings → VectorStore
+                                                          ↓
+用户提问 → Retriever(相似度搜索) → Prompt(上下文+问题) → LLM → 带引用回答
+</code></pre>
+
+<h3>验收标准</h3>
+<ul>
+<li>PDF 加载成功，文档被正确切片</li>
+<li>提问"LangChain 是什么"能返回基于文档的回答</li>
+<li>回答中包含来源引用</li>
+<li>提问无关问题时回答"不知道"</li>
+<li>至少传入 5 个文档片段</li>
+</ul>
+
+<hr />
+
+<h2>项目2：个人 AI 助手 Agent</h2>
+
+<h3>需求描述</h3>
+<p>构建带有多工具的个人 AI 助手，支持天气查询、网页搜索、数学计算、笔记管理。</p>
+
+<h3>技术栈</h3>
+
+<table>
+<thead><tr><th>组件</th><th>技术选型</th></tr></thead>
+<tbody>
+<tr><td>Agent</td><td><code class="language-python">create_react_agent</code> (LangGraph)</td></tr>
+<tr><td>工具</td><td><code class="language-python">@tool</code> 自定义工具 x4</td></tr>
+<tr><td>记忆</td><td><code class="language-python">MemorySaver</code> (LangGraph)</td></tr>
+<tr><td>回调</td><td><code class="language-python">BaseCallbackHandler</code> (Token 监控)</td></tr>
+</tbody>
+</table>
+
+<h3>架构图</h3>
+
+<pre><code>用户输入 → React Agent (思考→决策→执行→观察)
+                      ├── Weather Tool
+                      ├── Calculator Tool
+                      ├── Web Search Tool
+                      └── Notes Tool
+                        ↓
+                  MemorySaver (对话历史)
+                        ↓
+                  TokenMonitor (统计)
+                        ↓
+                    最终回复
+</code></pre>
+
+<h3>验收标准</h3>
+<ul>
+<li>Agent 能自动选择合适的工具</li>
+<li>多轮对话记住上下文</li>
+<li><code class="language-python">/stats</code> 显示 token 消耗</li>
+<li>连续 3 轮对话不丢失记忆</li>
+</ul>
+
+<hr />
+
+<h2>项目3：全栈知识库应用</h2>
+
+<h3>需求描述</h3>
+<p>构建企业知识库问答系统，支持多文档管理、追问与澄清、流式输出和 Web 前端。</p>
+
+<h3>技术栈</h3>
+
+<table>
+<thead><tr><th>组件</th><th>技术选型</th></tr></thead>
+<tbody>
+<tr><td>模型</td><td><code class="language-python">init_chat_model("deepseek-chat")</code></td></tr>
+<tr><td>向量库</td><td><code class="language-python">Chroma</code> (持久化)</td></tr>
+<tr><td>Agent</td><td>LangGraph 自定义 StateGraph</td></tr>
+<tr><td>部署</td><td>FastAPI + LangServe + SSE</td></tr>
+<tr><td>前端</td><td>HTML/JS (fetch + EventSource)</td></tr>
+</tbody>
+</table>
+
+<h3>架构图</h3>
+
+<pre><code>前端(HTML/JS) ──POST /upload──→ FastAPI ──→ TextSplitter ──→ VectorStore
+     │                                                             │
+     └──SSE /ask/stream──→ FastAPI ──→ LangGraph ──→ Retriever ──→ LLM
+                                                                      ↓
+                                                                  流式回答
+</code></pre>
+
+<h3>验收标准</h3>
+<ul>
+<li>上传 TXT/MD 文件后可见于文档列表</li>
+<li>提问返回基于文档的回答</li>
+<li>流式 API 逐字输出（SSE）</li>
+<li>支持追问和上下文记忆</li>
+<li>前端页面可正常问答</li>
+</ul>
+
+<hr />
+
+<h2>项目扩展方向</h2>
+
+<table>
+<thead><tr><th>方向</th><th>描述</th><th>涉及技术</th></tr></thead>
+<tbody>
+<tr><td>多模态</td><td>支持图片、音频输入</td><td>GPT-4V、Whisper</td></tr>
+<tr><td>用户认证</td><td>登录、权限控制</td><td>JWT、OAuth2</td></tr>
+<tr><td>多租户</td><td>每个用户独立知识库</td><td>数据库隔离</td></tr>
+<tr><td>评估体系</td><td>自动评估回答质量</td><td>LangSmith、RAGAS</td></tr>
+<tr><td>监控告警</td><td>异常检测、成本预警</td><td>Prometheus + Grafana</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>总结</h2>
+
+<pre><code>┌──────────────────────────────────────────────────────────────┐
+│                        实战项目全景                           │
+├────────────┬────────────────────┬────────────────────────────┤
+│ 项目1      │ PDF QA Bot         │ RAG 基础                   │
+│ 难度⭐⭐    │                    │ 涉及：第5、6、8章           │
+├────────────┼────────────────────┼────────────────────────────┤
+│ 项目2      │ 个人AI助手         │ Agent + Tools + Memory       │
+│ 难度⭐⭐⭐  │                    │ 涉及：第9、10、12章          │
+├────────────┼────────────────────┼────────────────────────────┤
+│ 项目3      │ 全栈知识库         │ LangGraph + FastAPI + 前端   │
+│ 难度⭐⭐⭐⭐ │                    │ 涉及：第6、8、9、10、12、14章 │
+└────────────┴────────────────────┴────────────────────────────┘
+</code></pre>
+
+<p><strong>学习建议</strong>：先跑通项目1建立信心，再用项目2理解 Agent 的工作方式，最后用项目3完成一个可展示的完整应用。每个项目都可以独立运行，互不依赖。</p>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead><tr><th>文件</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-15-实战项目.md</code></td><td>本教程（含三个完整项目）</td></tr>
+<tr><td><code class="language-python">LangChain-15-实战项目.html</code></td><td>飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>恭喜完成全部 15 章教程！</strong> 从第一个 <code class="language-python">model.invoke("你好")</code> 到全栈知识库应用，你已经掌握了 LangChain 的核心能力。接下来，去构建你自己的 LLM 应用吧。</p>
+</blockquote>
+
+</body>
+</html>

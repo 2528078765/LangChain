@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第11章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第11章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固本章核心概念——<strong>StateGraph 构建、节点与边、条件路由、手工实现 Agent 循环、自定义节点</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：基础概念</h2>
+<p>确保对 StateGraph 的构建步骤没有盲区。</p>
+
+<hr />
+
+<h3>第 1 题 -- 构建 A->B 简单图</h3>
+
+<p>用 StateGraph 构建两节点图：节点 A 接收 counter 并 +1，节点 B 接收 counter 并 x2。初始 counter=3。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
+
+class MyState(TypedDict):
+    counter: int
+
+def node_a(state: MyState) -> dict:
+    return {"counter": state["counter"] + 1}
+
+def node_b(state: MyState) -> dict:
+    return {"counter": state["counter"] * 2}
+
+builder = StateGraph(MyState)
+builder.add_node("a", node_a)
+builder.add_node("b", node_b)
+builder.add_edge(START, "a")
+builder.add_edge("a", "b")
+builder.add_edge("b", END)
+
+graph = builder.compile()
+result = graph.invoke({"counter": 3})
+print(f"初始 3 -> a(+1) -> b(x2) = {result['counter']}")  # 8
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- StateGraph 构建顺序</h3>
+
+<p>将正确的构建步骤排序：A) add_node B) compile C) 定义 State D) add_edge E) invoke F) 定义 node 函数。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>正确顺序：C -> F -> A -> D -> B -> E</strong></p>
+<ol>
+<li>C. 定义 State (TypedDict)</li>
+<li>F. 定义 node 函数</li>
+<li>A. add_node(name, func)</li>
+<li>D. add_edge(from, to)</li>
+<li>B. compile()</li>
+<li>E. invoke(state)</li>
+</ol>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- add_messages reducer 的作用</h3>
+
+<p>对比带 <code class="language-python">add_messages</code> 和不带的区别。观察消息数量。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># 不带 add_messages：消息会被覆盖（只剩新消息）
+class StateNoReduce(TypedDict):
+    messages: list  # 节点返回会覆盖旧值
+
+# 带 add_messages：消息会追加（旧+新）
+class StateWithReduce(TypedDict):
+    messages: Annotated[list, add_messages]  # 追加而非覆盖
+
+# 结论：add_messages 是 Agent 循环的基础
+# 它让消息历史不断累积，不会被覆蓋
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第二阶段：动手实践</h2>
+<p>条件路由和 Agent 循环实现。</p>
+
+<hr />
+
+<h3>第 4 题 -- 条件边：数字分类器</h3>
+
+<p>构建图：process(counter+5) -> 条件路由(counter>10? big: small)。测试 counter=8 和 counter=2。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">def route_by_size(state: NumState) -> str:
+    if state["counter"] > 10:
+        return "big"
+    else:
+        return "small"
+
+builder.add_conditional_edges(
+    "process",
+    route_by_size,
+    {"big": "big", "small": "small"}
+)
+
+# counter=8: 8+5=13>10 -> big ("很大")
+# counter=2: 2+5=7<=10 -> small ("还小")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- 手工实现 Agent 循环</h3>
+
+<p>用 StateGraph 手工实现 agent_node + tool_node + 条件边，完成完整的 Agent 循环。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]
+
+def agent_node(state: AgentState) -> dict:
+    model_with_tools = model.bind_tools(all_tools)
+    response = model_with_tools.invoke(state["messages"])
+    return {"messages": [response]}
+
+def tool_node(state: AgentState) -> dict:
+    last_message = state["messages"][-1]
+    results = []
+    for tc in last_message.tool_calls:
+        result = tool_map[tc["name"]].invoke(tc["args"])
+        results.append(ToolMessage(content=str(result), tool_call_id=tc["id"]))
+    return {"messages": results}
+
+def should_continue(state: AgentState) -> str:
+    last = state["messages"][-1]
+    if hasattr(last, "tool_calls") and last.tool_calls:
+        return "tools"
+    return END
+
+builder = StateGraph(AgentState)
+builder.add_node("agent", agent_node)
+builder.add_node("tools", tool_node)
+builder.add_edge(START, "agent")
+builder.add_conditional_edges("agent", should_continue, {"tools": "tools", END: END})
+builder.add_edge("tools", "agent")
+graph = builder.compile()
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- 插入自定义节点</h3>
+
+<p>在 tools 执行前后插入 <code class="language-python">log_node</code> 和 <code class="language-python">audit_node</code>。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">def log_node(state: AgentState) -> dict:
+    """工具执行前记录"""
+    print(f"  [LOG] 即将执行工具")
+    return {}  # 不修改 state
+
+def audit_node(state: AgentState) -> dict:
+    """工具执行后记录"""
+    print(f"  [AUDIT] 工具执行完成")
+    return {}
+
+# 新边：agent -> log -> tools -> audit -> agent
+builder.add_conditional_edges("agent", should_continue, {"tools": "log", END: END})
+builder.add_edge("log", "tools")
+builder.add_edge("tools", "audit")
+builder.add_edge("audit", "agent")
+</code></pre>
+<p><strong>关键</strong>：修改边的连接即可插入节点，无需改节点代码。这就是 LangGraph 的灵活性。</p>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合调试</h2>
+
+<hr />
+
+<h3>第 7 题 -- 调试：三处错误</h3>
+
+<p>找出代码中的三处错误：TypedDict 用 <code class="language-python">.attr</code> 访问、add_node 参数顺序反了、缺少 END 边。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<ol>
+<li><strong>TypedDict 用下标访问</strong>：<code class="language-python">state["value"]</code> 而非 <code class="language-python">state.value</code></li>
+<li><strong>add_node 名字在前</strong>：<code class="language-python">add_node("a", node_a)</code> 而非 <code class="language-python">add_node(node_a, "a")</code></li>
+<li><strong>每个路径必须连到 END</strong>：<code class="language-python">add_edge("a", END)</code></li>
+</ol>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 自定义多路由 Agent</h3>
+
+<p>构建含 classifier + knowledge + agent循环 的多路由图。处理 3 种场景：知识查询、简单工具、多步工具。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># 图结构：
+# START -> classifier -> (knowledge -> END) or (agent <-> tools -> END)
+
+builder = StateGraph(AgentState)
+
+builder.add_node("classifier", classifier_node)
+builder.add_node("knowledge", knowledge_node)
+builder.add_node("agent", agent_node)
+builder.add_node("tools", tool_node)
+
+builder.add_edge(START, "classifier")
+builder.add_conditional_edges("classifier", route_by_intent,
+    {"knowledge": "knowledge", "agent": "agent"})
+builder.add_edge("knowledge", END)
+builder.add_conditional_edges("agent", should_continue,
+    {"tools": "tools", END: END})
+builder.add_edge("tools", "agent")
+
+graph = builder.compile()
+
+# 测试 3 种场景：
+# - "Python 怎么学？" -> knowledge 直接回答
+# - "北京天气？" -> agent -> tools -> END
+# - "北京和深圳温差？" -> agent -> tools -> agent -> END
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第十一章核心口诀</h2>
+
+<pre><code>StateGraph 构建七步走：State -> Node函数 -> add_node -> add_edge -> conditional_edges -> compile -> invoke
+条件边靠路由函数：接收 State 返回字符串，映射字典定去向
+Agent 循环就两个节点：agent (调 LLM) + tools (执行工具)，should_continue 控循环
+add_messages 是灵魂：让消息追加而非覆盖，循环才能持续积累
+create_agent 就是预配置的 LangGraph：拆开理解后随心定制
+</code></pre>
+
+<p><strong>最常见的三种错误</strong>：</p>
+<pre><code class="language-python"># 错误1：add_node 参数顺序反了
+builder.add_node(my_func, "name")  # 错误！
+builder.add_node("name", my_func)   # 正确
+
+# 错误2：忘了用 add_messages reducer
+class State(TypedDict):
+    messages: list  # 消息会被覆盖！
+
+# 错误3：条件边映射遗漏返回值
+builder.add_conditional_edges("n", router, {"a": "A"})
+# router 返回 "b" 时找不到目标，会报错！
+</code></pre>
+
+</body>
+</html>

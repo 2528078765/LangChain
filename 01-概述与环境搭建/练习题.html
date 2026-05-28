@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第1章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+<h1>LangChain 第1章 练习题</h1>
+<blockquote>
+<p>目标：巩固本章四个核心概念——<strong>消息类型、模型调用、交互式对话、数据流</strong>。</p>
+</blockquote>
+<p><strong>练习规则</strong>：</p>
+<ul>
+<li>每道题先自己写，再看答案</li>
+<li>从第 1 题到第 8 题，难度逐步递增</li>
+</ul>
+<hr />
+<h2>第一阶段：基础概念</h2>
+<p>确保对消息类型和模型调用没有盲区。</p>
+<h3>第 1 题 -- 消息类型识别</h3>
+<p>下面的代码创建了四种消息。写出每行代码中 <code class="language-python">msg</code> 的 <code class="language-python">.type</code> 属性和它属于哪种消息类型。</p>
+<pre><code class="language-python">from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
+
+# 你的答案：写出每种消息的 type 和 名称
+
+msg1 = SystemMessage("你是翻译助手")
+# msg1.type = ?    消息类型名称 = ?
+
+msg2 = HumanMessage("翻译一下")
+# msg2.type = ?    消息类型名称 = ?
+
+msg3 = AIMessage("Hello")
+# msg3.type = ?    消息类型名称 = ?
+
+msg4 = ToolMessage("北京：晴", tool_call_id="call_001")
+# msg4.type = ?    消息类型名称 = ?
+
+# 打印验证你的答案
+print(f"msg1: type={msg1.type}")
+print(f"msg2: type={msg2.type}")
+print(f"msg3: type={msg3.type}")
+print(f"msg4: type={msg4.type}")</code></pre>
+<h3>第 2 题 -- 补全第一个模型调用</h3>
+<p>下面是一个不完整的 LangChain 调用。补全缺失的代码，让它能跑通。</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# TODO 1：初始化 DeepSeek 模型
+model =
+
+# TODO 2：创建 SystemMessage（让模型用英文回复）
+system =
+
+# TODO 3：调用模型并打印回复内容</code></pre>
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># ===== 参考答案 =====
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+system = SystemMessage("请用英文回复所有问题。")
+human = HumanMessage("你好，请做一下自我介绍")
+response = model.invoke([system, human])
+print(response.content)</code></pre>
+</div>
+<h3>第 3 题 -- SystemMessage vs HumanMessage</h3>
+<p>以下是两种把指令传给模型的方式。<strong>在运行之前</strong>，预测哪种方式更可靠？为什么？</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 方式 A：指令放在 SystemMessage
+print("=== 方式 A：SystemMessage ===")
+response_a = model.invoke([
+    SystemMessage("你只能说英文，任何中文问题都用英文回答。"),
+    HumanMessage("今天天气怎么样？")
+])
+print(f"回复：{response_a.content[:100]}")
+
+print()
+
+# 方式 B：指令放在 HumanMessage（不推荐！）
+print("=== 方式 B：指令混在 HumanMessage 中 ===")
+response_b = model.invoke([
+    HumanMessage("你只能说英文。问题：今天天气怎么样？")
+])
+print(f"回复：{response_b.content[:100]}")
+
+# 你的预测：
+prediction = ""  # 填写 "A" 或 "B"
+reason = ""      # 填写原因
+print(f"\n我的预测：方式 {prediction} 更可靠")
+print(f"原因：{reason}")</code></pre>
+<hr />
+<h2>第二阶段：动手实践</h2>
+<p>在交互式对话的基础上逐步添加功能。</p>
+<h3>第 4 题 -- 改造：添加命令系统</h3>
+<p>在动手实验 2 的交互式对话基础上，添加三个命令：<code class="language-python">/model</code>、<code class="language-python">/repeat</code>、<code class="language-python">/system</code>。</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+system_msg = SystemMessage("你是一个友好的助手，回答尽量简洁。")
+
+print("=" * 50)
+print("交互式对话（Q=退出 | /model | /repeat &lt;内容&gt; | /system &lt;提示词&gt;）")
+print("=" * 50)
+
+while True:
+    user_input = input("\n你：")
+    if user_input.upper() == "Q":
+        print("再见！")
+        break
+
+    # TODO 1：处理 /model 命令
+    elif user_input == "/model":
+        pass  # 你的代码
+
+    # TODO 2：处理 /repeat &lt;内容&gt; 命令
+    elif user_input.startswith("/repeat"):
+        pass  # 你的代码
+
+    # TODO 3：处理 /system &lt;新提示词&gt; 命令
+    elif user_input.startswith("/system"):
+        pass  # 你的代码
+
+    # 正常对话
+    else:
+        messages = [system_msg, HumanMessage(user_input)]
+        response = model.invoke(messages)
+        print(f"AI：{response.content}")</code></pre>
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># ===== 参考答案 =====
+while True:
+    user_input = input("\n你：")
+    if user_input.upper() == "Q":
+        print("再见！")
+        break
+
+    elif user_input == "/model":
+        print(f"  当前模型：{model.model_name}")
+        continue
+
+    elif user_input.startswith("/repeat"):
+        user_input = user_input[8:]  # 跳过 "/repeat " 这 8 个字符
+        print(f"  (重复发送: {user_input})")
+
+    elif user_input.startswith("/system"):
+        new_prompt = user_input[8:]
+        system_msg = SystemMessage(new_prompt)
+        print(f"  System prompt 已更新")
+        continue
+
+    messages = [system_msg, HumanMessage(user_input)]
+    response = model.invoke(messages)
+    print(f"AI：{response.content}")</code></pre>
+</div>
+<h3>第 5 题 -- 对话日志记录器</h3>
+<p>实现一个对话日志系统。要求：</p>
+<ol>
+<li>用 <code class="language-python">conversation_log</code> 列表保存每轮 <code class="language-python">{"time": ..., "role": ..., "content": ...}</code></li>
+<li><code class="language-python">/log</code> 命令打印完整日志</li>
+<li><code class="language-python">/clear_log</code> 命令清空日志</li>
+</ol>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+from datetime import datetime
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+system_msg = SystemMessage("你是一个友好的助手。")
+conversation_log = []
+
+print("=" * 50)
+print("对话日志 Demo（Q=退出 | /log=查看日志 | /clear_log=清空日志）")
+print("=" * 50)
+
+while True:
+    user_input = input("\n你：")
+    if user_input.upper() == "Q":
+        break
+
+    # TODO 1：处理 /log 命令
+    if user_input == "/log":
+        pass  # 你的代码：遍历 conversation_log 打印
+
+    # TODO 2：处理 /clear_log 命令
+    elif user_input == "/clear_log":
+        pass  # 你的代码：清空日志
+
+    else:
+        # TODO 3：记录用户输入到日志
+        # TODO 4：记录 AI 回复到日志
+        messages = [system_msg, HumanMessage(user_input)]
+        response = model.invoke(messages)
+        print(f"AI：{response.content}")</code></pre>
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># ===== 参考答案 =====
+while True:
+    user_input = input("\n你：")
+    if user_input.upper() == "Q":
+        break
+
+    if user_input == "/log":
+        if not conversation_log:
+            print("  暂无对话记录")
+        else:
+            print("\n===== 对话日志 =====")
+            for entry in conversation_log:
+                print(f"[{entry['time']}] [{entry['role']}] {entry['content'][:50]}")
+            print(f"共 {len(conversation_log)} 条记录")
+        continue
+
+    elif user_input == "/clear_log":
+        conversation_log.clear()
+        print("  日志已清空")
+        continue
+
+    conversation_log.append({
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "role": "human",
+        "content": user_input
+    })
+
+    messages = [system_msg, HumanMessage(user_input)]
+    response = model.invoke(messages)
+    print(f"AI：{response.content}")
+
+    conversation_log.append({
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "role": "ai",
+        "content": response.content
+    })</code></pre>
+</div>
+<h3>第 6 题 -- 消息对象 vs 字典的访问方式</h3>
+<p>这是一个<strong>极其重要的区分</strong>——LangChain 的消息是对象（用 <code class="language-python">.</code>），不是字典（用 <code class="language-python">[]</code>）。找出下面代码中的错误。</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+response = model.invoke([
+    SystemMessage("你是一个助手"),
+    HumanMessage("你好")
+])
+
+# 下面的代码有一个是错误的，找出来并修正
+
+# 方式 1：
+print(response.content)          # 这个对吗？
+
+# 方式 2：
+print(response["content"])      # 这个对吗？
+
+# 方式 3：
+print(response.type)             # 这个对吗？
+
+answer = ""  # 你的答案：哪个方式是错的？为什么？</code></pre>
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># ===== 参考答案 =====
+# 方式 2 是错误的！
+# AIMessage 是对象，用 .属性名 访问（如 .content, .type）
+# 字典才用 ["键名"] 访问
+
+# 判断规则：
+#   字典 dict  -&gt;  用 ["key"]
+#   列表 list  -&gt;  用 [index] 或 [-1]
+#   对象 object -&gt; 用 .attr
+
+print(response.content)     # 正确：对象.属性
+# print(response["content"]) # 错误：对象不能用 []
+print(response.type)        # 正确：对象.属性</code></pre>
+</div>
+<hr />
+<h2>第三阶段：综合调试</h2>
+<h3>第 7 题 -- 调试：找出三个错误</h3>
+<p>下面的代码有<strong>三处错误</strong>。找出并修正。 提示：未导入、对象当字典、拼写错误。</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 错误 1：SystemMessage 没有导入！
+system = SystemMessage("你是一个助手")
+
+resp = model.invoke([system, HumanMessage("你好")])
+
+# 错误 2：对象用 [] 访问！
+print(resp["content"])
+
+# 错误 3：拼写错误！
+print(f"回复类型：{resp.typo}")</code></pre>
+<pre><code class="language-python"># ===== 修正后的代码 =====
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage  # 修正 1：导入 SystemMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+system = SystemMessage("你是一个助手")
+resp = model.invoke([system, HumanMessage("你好")])
+
+print(resp.content)          # 修正 2：对象用 .content，不是 ["content"]
+print(f"回复类型：{resp.type}")  # 修正 3：.type 不是 .typo"</code></pre>
+<h3>第 8 题（终极挑战） -- 综合 CLI 聊天程序</h3>
+<p>综合本章所有知识点，写一个完整的交互式聊天程序。</p>
+<p><strong>功能需求</strong>：</p>
+<ol>
+<li>支持 <code class="language-python">/model</code>、<code class="language-python">/repeat</code>、<code class="language-python">/system</code>、<code class="language-python">/log</code>、<code class="language-python">/clear_log</code> 五个命令</li>
+<li>启动时打印欢迎信息和命令列表</li>
+<li>每次回复后打印 <code class="language-python">[日志记录数：X]</code></li>
+<li>用 <code class="language-python">datetime</code> 给每条日志加时间戳</li>
+</ol>
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li>5条消息后 <code class="language-python">/log</code> 能看到 10 条记录（5条human + 5条ai）</li>
+<li><code class="language-python">/model</code> 正确显示模型名</li>
+<li><code class="language-python">/system</code> 修改后受新prompt约束</li>
+<li><code class="language-python">/clear_log</code> 后 <code class="language-python">/log</code> 显示"暂无对话记录"</li>
+</ul>
+<pre><code class="language-python"># 你的完整代码
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+from datetime import datetime
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# TODO：实现完整的 CLI 聊天程序
+pass</code></pre>
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># ===== 参考答案 =====
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+from datetime import datetime
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+system_msg = SystemMessage("你是一个友好的助手，回答尽量简洁。")
+conversation_log = []
+
+print("=" * 50)
+print("LangChain 交互式聊天终端 v1.0")
+print(f"模型：{model.model_name}")
+print("命令：Q=退出 | /model | /repeat &lt;内容&gt; | /system &lt;提示词&gt; | /log | /clear_log")
+print("=" * 50)
+
+while True:
+    user_input = input("\n你：")
+
+    if user_input.upper() == "Q":
+        print("再见！")
+        break
+
+    elif user_input == "/model":
+        print(f"  当前模型：{model.model_name}")
+        continue
+
+    elif user_input.startswith("/repeat"):
+        user_input = user_input[8:]
+        if not user_input:
+            print("  用法：/repeat &lt;内容&gt;")
+            continue
+        print(f"  (重复发送: {user_input})")
+
+    elif user_input.startswith("/system"):
+        new_prompt = user_input[8:]
+        if not new_prompt:
+            print("  用法：/system &lt;新提示词&gt;")
+            continue
+        system_msg = SystemMessage(new_prompt)
+        print(f"  已更新 system prompt")
+        continue
+
+    elif user_input == "/log":
+        if not conversation_log:
+            print("  暂无对话记录")
+        else:
+            print("\n===== 对话日志 =====")
+            for entry in conversation_log:
+                print(f"[{entry['time']}] [{entry['role']}] {entry['content'][:60]}")
+            print(f"共 {len(conversation_log)} 条记录")
+        continue
+
+    elif user_input == "/clear_log":
+        conversation_log.clear()
+        print("  日志已清空")
+        continue
+
+    now = datetime.now().strftime("%H:%M:%S")
+    conversation_log.append({"time": now, "role": "human", "content": user_input})
+
+    messages = [system_msg, HumanMessage(user_input)]
+    response = model.invoke(messages)
+    print(f"AI：{response.content}")
+
+    now = datetime.now().strftime("%H:%M:%S")
+    conversation_log.append({"time": now, "role": "ai", "content": response.content})
+
+    print(f"  [日志记录数：{len(conversation_log)}]")</code></pre>
+</div>
+<hr />
+<h2>总结：第一章核心口诀</h2>
+<pre><code>四种消息要记牢：System 约束、Human 输入、AI 回复、Tool 工具返回
+模型调用看三步：组装消息 → invoke 调用 → .content 取结果
+交互对话加命令：while 循环 + if/elif 判断 + continue 跳出
+对象字典别搞混：消息用 .属性   字典用 ["键"]</code></pre>
+<p><strong>最常见的两种错误</strong>：</p>
+<pre><code class="language-python"># 错误1：把消息对象当字典，用 [] 访问
+response["content"]    # 对象不能用 []！正确：response.content
+
+# 错误2：忘记用 .content 取文本，直接打印对象
+print(response)           # 打印的是 &lt;AIMessage ...&gt; 对象，不是文本
+print(response.content)   # 正确：用 .content 取字符串</code></pre>
+</body>
+</html>

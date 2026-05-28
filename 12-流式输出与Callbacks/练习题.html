@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第12章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第12章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固流式输出和 Callbacks 两大核心概念——<strong>stream 流式、stream_mode 粒度、自定义回调、事件监控</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：基础概念</h2>
+<p>确保对流式输出和回调的基础 API 没有盲区。</p>
+
+<hr />
+
+<h3>第 1 题 -- 流式基础 API 连线</h3>
+
+<p>将下面的 API 和它的描述连起来。</p>
+
+<pre><code class="language-python"># (1) model.stream()      — 描述：___
+# (2) model.astream()     — 描述：___
+# (3) model.astream_events() — 描述：___
+# (4) model.invoke()      — 描述：___
+
+# 描述选项：
+# A. 同步非流式，等全部生成完才返回
+# B. 同步流式，逐 token 返回迭代器
+# C. 异步流式，逐 token 返回异步迭代器
+# D. 最细粒度，捕获 chain/llm/tool 所有内部事件
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p>(1) = <strong>B</strong> — <code class="language-python">model.stream()</code> 是同步流式，返回迭代器，逐 token yield</p>
+<p>(2) = <strong>C</strong> — <code class="language-python">model.astream()</code> 是异步流式，返回异步迭代器，适合 FastAPI</p>
+<p>(3) = <strong>D</strong> — <code class="language-python">model.astream_events()</code> 最细粒度，捕获所有内部事件</p>
+<p>(4) = <strong>A</strong> — <code class="language-python">model.invoke()</code> 同步非流式，等全部生成完才返回</p>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- stream_mode 选择</h3>
+
+<p>对于以下场景，应该使用哪种 <code class="language-python">stream_mode</code>？</p>
+
+<table>
+<thead><tr><th>场景</th><th>应选 stream_mode</th></tr></thead>
+<tbody>
+<tr><td>(a) 聊天 UI 需要逐 token 显示打字机效果</td><td></td></tr>
+<tr><td>(b) 需要获取 Agent 当前完整对话状态做侧边栏展示</td><td></td></tr>
+<tr><td>(c) 只需要观察每次新增了什么数据，不关心完整历史</td><td></td></tr>
+<tr><td>(d) 需要捕获所有事件用于调试面板</td><td></td></tr>
+</tbody>
+</table>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>场景</th><th>stream_mode</th><th>原因</th></tr></thead>
+<tbody>
+<tr><td>(a) 打字机</td><td><strong>messages</strong></td><td>LLM 逐 token 推送消息</td></tr>
+<tr><td>(b) 侧边栏完整状态</td><td><strong>values</strong></td><td>每次携带当前完整对话</td></tr>
+<tr><td>(c) 只看增量</td><td><strong>updates</strong></td><td>仅包含本次新增数据</td></tr>
+<tr><td>(d) 调试面板</td><td><strong>events</strong></td><td>最细粒度，捕获一切</td></tr>
+</tbody>
+</table>
+<p>速记口诀：打字机用 messages，完整状态用 values，看变化用 updates，调试监控用 events。</p>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- 流式输出的 chunk 结构</h3>
+
+<p>下面的代码逐 chunk 流式输出。补全缺失的部分，实现完整的打字机效果。</p>
+
+<pre><code class="language-python">for chunk in ___:
+    if chunk.___:  # 有些 chunk 的 content 可能为空
+        print(chunk.___, end="", flush=True)
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">for chunk in model.stream([HumanMessage("介绍一下杭州西湖")]):
+    if chunk.content:  # 有些 chunk 的 content 可能为空
+        print(chunk.content, end="", flush=True)
+
+# 关键点：
+# 1. model.stream() 返回迭代器，每次 yield 一个 AIMessageChunk
+# 2. chunk.content 取出增量 token
+# 3. end="" 不换行，flush=True 立即刷新输出缓冲
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第二阶段：Callbacks 与监控</h2>
+<p>实现自定义回调处理器和事件监控。</p>
+
+<hr />
+
+<h3>第 4 题 -- BaseCallbackHandler 核心方法</h3>
+
+<p>补全下面的 <code class="language-python">TokenLogger</code> 回调类，使其能在 LLM 调用开始和结束时打印日志并统计 token。</p>
+
+<pre><code class="language-python">class TokenLogger(BaseCallbackHandler):
+    def __init__(self):
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
+        self.call_count = 0
+
+    def on_llm_start(self, serialized, prompts, **kwargs):
+        # TODO: call_count += 1 并打印日志
+        pass
+
+    def on_llm_end(self, response, **kwargs):
+        # TODO: 从 response.llm_output 提取 token_usage
+        pass
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">def on_llm_start(self, serialized, prompts, **kwargs):
+    self.call_count += 1
+    print(f"[LLM #{self.call_count}] 调用开始")
+    if prompts:
+        preview = str(prompts[0])[:60]
+        print(f"  首条消息: {preview}...")
+
+def on_llm_end(self, response, **kwargs):
+    if hasattr(response, "llm_output") and response.llm_output:
+        usage = response.llm_output.get("token_usage", {})
+        prompt_t = usage.get("prompt_tokens", 0)
+        completion_t = usage.get("completion_tokens", 0)
+        self.total_prompt_tokens += prompt_t
+        self.total_completion_tokens += completion_t
+        print(f"[LLM #{self.call_count}] 调用结束 — "
+              f"Prompt: {prompt_t}, Completion: {completion_t}")
+</code></pre>
+<p>核心回调方法速记：</p>
+<table>
+<thead><tr><th>方法</th><th>触发时机</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">on_llm_start</code></td><td>LLM 调用开始</td></tr>
+<tr><td><code class="language-python">on_llm_end</code></td><td>LLM 调用结束</td></tr>
+<tr><td><code class="language-python">on_llm_error</code></td><td>LLM 调用出错</td></tr>
+<tr><td><code class="language-python">on_tool_start</code></td><td>工具调用开始</td></tr>
+<tr><td><code class="language-python">on_tool_end</code></td><td>工具调用结束</td></tr>
+</tbody>
+</table>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- 使用 Callback 监控 Agent</h3>
+
+<p>基于第 4 题的 <code class="language-python">TokenLogger</code>，创建 Agent 并传入回调。</p>
+
+<pre><code class="language-python">logger = TokenLogger()
+agent = create_react_agent(model, [get_weather])
+
+response = agent.invoke(
+    {"messages": [HumanMessage("北京今天天气怎么样？")]},
+    config={"callbacks": [___]},  # TODO：填入回调
+)
+
+logger.print_summary()
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">logger = TokenLogger()
+agent = create_react_agent(model, [get_weather])
+
+response = agent.invoke(
+    {"messages": [HumanMessage("北京今天天气怎么样？")]},
+    config={"callbacks": [logger]},  # 通过 config 传递回调列表
+)
+
+final = response["messages"][-1]
+print(f"\n最终回复: {final.content[:100]}...")
+logger.print_summary()
+</code></pre>
+<p>关键点：</p>
+<ol>
+<li>通过 <code class="language-python">config={"callbacks": [logger]}</code> 传递回调</li>
+<li>回调会在整个 Agent 执行过程中自动触发</li>
+<li>一个 config 可以传多个 callback，按数组顺序依次执行</li>
+</ol>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- 流式 + 计数器</h3>
+
+<p>增强流式输出：在打字机效果的同时，每隔 10 个 chunk 在行首显示 <code class="language-python">[已输出 X chunk]</code>。</p>
+
+<pre><code class="language-python">chunk_count = 0
+for chunk in model.stream([HumanMessage("用50字介绍人工智能")]):
+    if chunk.content:
+        # TODO：打印 + 计数 + 每10个汇报
+        pass
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">chunk_count = 0
+for chunk in model.stream([HumanMessage("用50字介绍人工智能")]):
+    if chunk.content:
+        print(chunk.content, end="", flush=True)
+        chunk_count += 1
+        # 每 10 个 chunk 时打印计数
+        if chunk_count % 10 == 0:
+            print(f"\n  [已输出 {chunk_count} chunk]")
+
+print(f"\n\n总计 {chunk_count} chunk")
+
+# 使用 \r 的版本（覆盖行首）：
+# if chunk_count % 10 == 0:
+#     print(f"\r[已输出 {chunk_count} chunk]", end="", flush=True)
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合实战</h2>
+<p>以下题目需要串联多个知识点。</p>
+
+<hr />
+
+<h3>第 7 题 -- 调试：找出回调中的常见错误</h3>
+
+<p>下面的 <code class="language-python">BuggyCallback</code> 有三个问题，会导致报错或统计不准。找出并修正。</p>
+
+<pre><code class="language-python">class BuggyCallback(BaseCallbackHandler):
+    def __init__(self):
+        self.total_tokens = 0
+
+    # Bug 1：方法名拼写错误
+    def on_llm_startt(self, serialized, prompts, **kwargs):
+        print("LLM started!")
+
+    # Bug 2：访问不存在的 key
+    def on_llm_end(self, response, **kwargs):
+        usage = response.llm_output["token_usage"]  # KeyError!
+        self.total_tokens += usage["total_tokens"]
+    # Bug 3：回调应该通过 config 传入，不是构造参数
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>三个常见错误：</strong></p>
+<ol>
+<li><strong>方法名拼写</strong>：<code class="language-python">on_llm_start</code> 不是 <code class="language-python">on_llm_startt</code></li>
+<li><strong>字典访问</strong>：用 <code class="language-python">.get(key, default)</code> 而非 <code class="language-python">[key]</code>，因为 <code class="language-python">llm_output</code> 可能为 None</li>
+<li><strong>回调传参</strong>：通过 <code class="language-python">config={"callbacks": [...]}</code> 传入，不能作为构造参数</li>
+</ol>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 综合流式监控 Agent</h3>
+
+<p><strong>功能需求</strong>：</p>
+<ol>
+<li>创建 Agent，包含至少两个工具（天气查询 + 计算器）</li>
+<li>实现 <code class="language-python">StreamMonitorCallback</code>，记录 LLM 调用次数、工具调用次数、token 消耗</li>
+<li>运行 Agent 并打印完整的监控总结</li>
+</ol>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from langchain_core.tools import tool
+from langchain_core.callbacks import BaseCallbackHandler
+from dotenv import load_dotenv
+from langgraph.prebuilt import create_react_agent
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# ========================================
+# 工具
+# ========================================
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的天气。"""
+    data = {"北京": "晴，25°C，微风", "上海": "多云，28°C", "杭州": "阵雨，22°C"}
+    return data.get(city, f"未找到 {city} 的天气信息")
+
+@tool
+def calculator(expression: str) -> str:
+    """计算数学表达式。"""
+    try:
+        r = eval(expression, {"__builtins__": {}}, {})
+        return f"{expression} = {r}"
+    except Exception as e:
+        return f"计算错误: {e}"
+
+# ========================================
+# 回调
+# ========================================
+class StreamMonitorCallback(BaseCallbackHandler):
+    def __init__(self):
+        self.llm_calls = 0
+        self.tool_calls = 0
+        self.total_prompt = 0
+        self.total_completion = 0
+
+    def on_llm_start(self, serialized, prompts, **kwargs):
+        self.llm_calls += 1
+
+    def on_llm_end(self, response, **kwargs):
+        if hasattr(response, "llm_output") and response.llm_output:
+            usage = response.llm_output.get("token_usage", {})
+            self.total_prompt += usage.get("prompt_tokens", 0)
+            self.total_completion += usage.get("completion_tokens", 0)
+
+    def on_tool_start(self, serialized, input_str, **kwargs):
+        self.tool_calls += 1
+        name = serialized.get("name", "?")
+        print(f"  [Tool] {name}")
+
+    def print_summary(self):
+        print("\n" + "=" * 50)
+        print("监控总结")
+        print("=" * 50)
+        print(f"  LLM 调用: {self.llm_calls} 次")
+        print(f"  工具调用: {self.tool_calls} 次")
+        print(f"  Prompt tokens: {self.total_prompt}")
+        print(f"  Completion: {self.total_completion}")
+        print(f"  总计: {self.total_prompt + self.total_completion}")
+
+# ========================================
+# 运行
+# ========================================
+monitor = StreamMonitorCallback()
+agent = create_react_agent(model, [get_weather, calculator])
+
+response = agent.invoke(
+    {"messages": [HumanMessage("查北京天气，然后计算 365 * 24")]},
+    config={"callbacks": [monitor]},
+)
+
+print(response["messages"][-1].content)
+monitor.print_summary()
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第十二章核心口诀</h2>
+
+<pre><code>流式输出两兄弟: stream 同步、astream 异步
+控制粒度用 mode: values 完整、updates 增量、messages 打字机、events 调试
+回调监控四环节: on_llm_start/end、on_tool_start/end、on_chain_start/end
+事件流最精细: astream_events 捕获所有内部事件
+</code></pre>
+
+<p><strong>最常见的两种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：忘记 chunk.content
+for chunk in model.stream(messages):
+    print(chunk)           # 打印 AIMessageChunk 对象，不是文本！
+    print(chunk.content)   # 正确
+
+# 错误2：忘记通过 config 传递 callbacks
+agent.invoke({"messages": [...]})                    # 回调不触发
+agent.invoke({"messages": [...]}, config={"callbacks": [cb]})  # 正确
+</code></pre>
+
+</body>
+</html>

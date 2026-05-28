@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第9章：Tools 工具</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第9章：Tools 工具</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。使用 DeepSeek 作为模型提供商。工具是 Agent 的"手"——本章学会用 <code class="language-python">@tool</code> 装饰器把任意 Python 函数变成模型可调用的工具。</p>
+</blockquote>
+
+<hr />
+
+<h2>一、为什么需要工具</h2>
+
+<h3>1.1 模型的能力边界</h3>
+
+<p>LLM 本质上是"文本预测器"——它只能根据训练数据生成文字，无法与外部世界交互：</p>
+
+<table>
+<thead><tr><th>模型不能做的事</th><th>例子</th></tr></thead>
+<tbody>
+<tr><td>获取实时数据</td><td>今天天气、股价、新闻</td></tr>
+<tr><td>执行计算</td><td>精确的数学计算、日期运算</td></tr>
+<tr><td>访问私有数据</td><td>你的数据库、CRM、API</td></tr>
+<tr><td>执行操作</td><td>发送邮件、创建工单、写入文件</td></tr>
+</tbody>
+</table>
+
+<p><strong>工具（Tool）就是给模型装上的"手脚"</strong>——模型决定<strong>何时用哪个工具</strong>，工具负责<strong>执行具体的操作</strong>。</p>
+
+<h3>1.2 工具的三要素</h3>
+
+<pre><code>┌─────────────────────────────────────────────────┐
+│              一个 Tool 包含三个要素               │
+├──────────────┬──────────────────────────────────┤
+│ 名称 (name)   │ 模型用来标识"我要调哪个工具"      │
+│ 描述 (desc)   │ 模型据此判断"什么场景该用这个工具" │
+│ 参数 (schema) │ JSON Schema，约束工具需要什么输入   │
+└──────────────┴──────────────────────────────────┘
+</code></pre>
+
+<p><strong>关键洞察</strong>：docstring 比代码更重要——模型是"读描述"来决定是否调用，不是读代码。</p>
+
+<hr />
+
+<h2>二、核心抽象</h2>
+
+<h3>2.1 <code class="language-python">@tool</code> 装饰器 -- 最简方式定义工具</h3>
+
+<p><code class="language-python">@tool</code> 装饰器是 LangChain 中最常用的工具定义方式。一个带类型标注和 docstring 的普通函数，加上 <code class="language-python">@tool</code> 就变成了 Tool。</p>
+
+<p><strong>位置</strong>：<code class="language-python">langchain_core.tools</code></p>
+
+<pre><code class="language-python">from langchain_core.tools import tool
+
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气信息。当用户想了解天气时调用此工具。"""
+    return f"{city}：晴，25°C，微风"
+</code></pre>
+
+<p>注意三个关键点：</p>
+<ul>
+<li><strong>docstring</strong>：决定了模型的"调用意图匹配"——写得越具体，模型越知道什么时候调用</li>
+<li><strong>参数类型标注</strong>（<code class="language-python">city: str</code>）：自动生成 JSON Schema，告诉模型"工具接受什么参数"</li>
+<li><strong>返回类型标注</strong>（<code class="language-python">-&gt; str</code>）：告诉模型"工具会返回什么格式的数据"</li>
+</ul>
+
+<h3>2.2 <code class="language-python">bind_tools()</code> -- 把工具绑定到模型</h3>
+
+<p>定义好工具后，需要通过 <code class="language-python">bind_tools()</code> 把工具注册到模型上。绑定后模型就知道"我有这些工具可用"。</p>
+
+<pre><code class="language-python">model_with_tools = model.bind_tools([get_weather])
+response = model_with_tools.invoke("北京今天天气怎么样？")
+# response.tool_calls 可能包含工具调用请求
+</code></pre>
+
+<h3>2.3 <code class="language-python">StructuredTool</code> -- 手动定义输入 Schema</h3>
+
+<p>当需要更精细的控制时（如复杂参数验证、自定义名称、自定义 schema），使用 <code class="language-python">StructuredTool.from_function()</code>。</p>
+
+<h3>2.4 <code class="language-python">tool()</code> 工厂函数</h3>
+
+<p><code class="language-python">@tool</code> 装饰器的函数形式：<code class="language-python">tool(func)</code>，效果与 <code class="language-python">@tool</code> 相同。</p>
+
+<h3>2.5 错误处理</h3>
+
+<ul>
+<li><code class="language-python">handle_tool_error=True</code>：工具抛出异常时返回错误消息而非崩溃</li>
+<li><code class="language-python">handle_validation_error</code>：参数校验失败时的处理策略</li>
+</ul>
+
+<hr />
+
+<h2>三、动手实验 1：第一个 Tool -- 天气查询</h2>
+
+<p><strong>目标</strong>：用 <code class="language-python">@tool</code> 定义天气查询工具，绑定到模型，观察模型如何通过 <code class="language-python">.tool_calls</code> 请求调用。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+print("=" * 50)
+print("实验 1：第一个 Tool -- 天气查询")
+print("=" * 50)
+
+# Step 1：定义工具（docstring 很重要！）
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气信息，返回温度、天气状况和风力。
+    当用户询问某城市的天气、温度、会不会下雨时，使用此工具。"""
+    # 模拟天气数据（实际项目中会调用真实 API）
+    weather_data = {
+        "北京": "晴，25°C，微风",
+        "上海": "多云，28°C，东南风3级",
+        "深圳": "雷阵雨，30°C，西南风2级",
+        "成都": "阴，22°C，无持续风向",
+    }
+    return weather_data.get(city, f"{city}：暂无天气数据")
+
+# Step 2：查看工具的描述和参数（这就是模型看到的一切）
+print("\n【工具信息】")
+print(f"  名称: {get_weather.name}")
+print(f"  描述: {get_weather.description}")
+print(f"  参数: {get_weather.args}")
+# args 就是自动生成的 JSON Schema
+
+# Step 3：把工具绑定到模型
+model_with_tools = model.bind_tools([get_weather])
+
+# Step 4：测试 -- 模型能识别出需要调用工具
+print("\n【测试 1】询问天气 -- 期待模型发起工具调用")
+response = model_with_tools.invoke([
+    SystemMessage("你是一个天气助手，使用 get_weather 工具获取天气数据。"),
+    HumanMessage("北京今天天气怎么样？")
+])
+
+print(f"  content: {response.content}")
+print(f"  tool_calls: {response.tool_calls}")
+
+# Step 5：如果模型要求调用工具，我们手动执行
+if response.tool_calls:
+    print("\n【执行工具】")
+    from langchain_core.messages import ToolMessage
+    for tc in response.tool_calls:
+        tool_result = get_weather.invoke(tc["args"])
+        print(f"  工具: {tc['name']}")
+        print(f"  参数: {tc['args']}")
+        print(f"  结果: {tool_result}")
+
+# Step 6：测试没有触发工具的场景
+print("\n【测试 2】普通闲聊 -- 期待模型直接回复（不调工具）")
+response = model_with_tools.invoke([
+    SystemMessage("你是一个天气助手，使用 get_weather 工具获取天气数据。"),
+    HumanMessage("你好，请问你能做什么？")
+])
+print(f"  content: {response.content[:80]}...")
+print(f"  tool_calls: {response.tool_calls}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">get_weather.name</code> 默认是函数名；<code class="language-python">get_weather.description</code> 取自 docstring 第一段</li>
+<li><code class="language-python">get_weather.args</code> 包含自动生成的 JSON Schema——参数类型自动从 Python 类型标注推导</li>
+<li>测试 1：<code class="language-python">content</code> 可能为空，<code class="language-python">tool_calls</code> 非空——说明模型决定调用工具</li>
+<li>测试 2：模型直接回复，<code class="language-python">tool_calls</code> 为空——模型根据 docstring 判断"这和天气无关，不需要调工具"</li>
+<li><code class="language-python">tool.invoke(args)</code> 执行工具后需用 <code class="language-python">ToolMessage</code> 包装结果回传给模型</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 1</h3>
+
+<p><strong>任务</strong>：仿照 <code class="language-python">get_weather</code>，用 <code class="language-python">@tool</code> 定义一个 <code class="language-python">get_time(city: str) -&gt; str</code> 工具，返回该城市的当前时间（用 <code class="language-python">datetime</code> 模拟即可，如 "北京当前时间 14:30"）。然后绑定到模型，测试模型是否能正确区分"天气问题调 get_weather"和"时间问题调 get_time"。</p>
+
+<hr />
+
+<h2>四、动手实验 2：多工具 + bind_tools -- 让模型选择</h2>
+
+<p><strong>目标</strong>：定义多个工具，绑定后观察模型如何根据用户问题选择合适的工具。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage, ToolMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+print("=" * 50)
+print("实验 2：多工具绑定 -- 让模型决定用哪个")
+print("=" * 50)
+
+# 定义三个工具
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气。当用户问天气、温度、是否需要带伞时调用。"""
+    data = {"北京": "晴 25°C", "上海": "多云 28°C", "深圳": "雷阵雨 30°C"}
+    return data.get(city, f"{city}：暂无天气数据")
+
+@tool
+def get_time(city: str) -> str:
+    """查询指定城市的当前时间（含时区信息）。当用户问现在几点、时差时调用。"""
+    return f"{city}当前时间 14:30，时区 UTC+8"
+
+@tool
+def calculate(expression: str) -> str:
+    """执行数学计算。当用户要求算数、计算、求值时调用。参数为数学表达式，如 '2+3*4'。"""
+    try:
+        result = eval(expression)
+        return f"计算结果：{expression} = {result}"
+    except:
+        return f"无法计算：{expression}"
+
+# 绑定全部三个工具
+model_with_tools = model.bind_tools([get_weather, get_time, calculate])
+
+# 测试不同问题，观察模型的选择
+test_cases = [
+    ("天气查询", "深圳今天天气怎么样？"),
+    ("时间查询", "北京现在几点了？"),
+    ("数学计算", "帮我算一下 123 * 456 等于多少"),
+    ("闲聊（不用工具）", "你好，介绍一下你自己"),
+]
+
+for label, question in test_cases:
+    print(f"\n{'=' * 40}")
+    print(f"【{label}】用户：{question}")
+    response = model_with_tools.invoke([
+        SystemMessage("你是一个全能助手，可以使用工具回答天气、时间、计算类问题。"),
+        HumanMessage(question)
+    ])
+    if response.tool_calls:
+        for tc in response.tool_calls:
+            print(f"  >> 模型选择工具: {tc['name']}({tc['args']})")
+    else:
+        print(f"  >> 模型直接回复: {response.content[:60]}...")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>同一个模型 + 同一批工具，不同的 user 输入触发不同的工具</li>
+<li>模型根据 docstring 做路由——docstring 决定触发时机</li>
+<li>模型只会选一个工具（或一个都不选）——不会"每问必调"</li>
+<li>这就是 Agent 的雏形——"模型推理 → 选工具 → 执行 → 综合回答"</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 2</h3>
+
+<p><strong>任务</strong>：在上面的代码基础上，新增一个 <code class="language-python">search_web(query: str) -&gt; str</code> 工具（返回模拟的搜索结果）。然后测试："帮我查一下 Python 最新版本"。观察模型的选择策略变动——它是否不再直接"不知道"而是调用 search_web？</p>
+
+<hr />
+
+<h2>五、动手实验 3：错误处理 -- handle_tool_error</h2>
+
+<p><strong>目标</strong>：工具执行中可能出错。对比有/无 <code class="language-python">handle_tool_error</code> 的行为差异。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+print("=" * 50)
+print("实验 3：工具错误处理")
+print("=" * 50)
+
+# 工具 1：没有错误处理的工具（默认行为：抛异常）
+@tool
+def risky_calculator_normal(expression: str) -> str:
+    """执行数学计算。传入合法的数学表达式，如 '2+3'。"""
+    return f"结果：{eval(expression)}"
+
+# 工具 2：带 handle_tool_error=True（异常时返回错误消息不崩溃）
+@tool(handle_tool_error=True)
+def risky_calculator_safe(expression: str) -> str:
+    """执行数学计算。传入合法的数学表达式，如 '2+3'。"""
+    return f"结果：{eval(expression)}"
+
+# 工具 3：自定义错误消息
+@tool(handle_tool_error= lambda _: "计算器出故障了，请换个工具或直接回答。")
+def risky_calculator_custom(expression: str) -> str:
+    """执行数学计算。传入合法的数学表达式，如 '2+3'。"""
+    return f"结果：{eval(expression)}"
+
+print("\n【测试】故意传入非法表达式")
+print("-" * 30)
+
+# 测试无错误处理的工具
+try:
+    result = risky_calculator_normal.invoke({"expression": "hello world"})
+    print(f"  无错误处理结果: {result}")
+except Exception as e:
+    print(f"  无错误处理 -- 抛异常: {type(e).__name__}: {e}")
+
+# 测试带错误处理的工具
+result = risky_calculator_safe.invoke({"expression": "hello world"})
+print(f"  handle_tool_error=True -- 返回: {result}")
+
+# 测试自定义错误消息
+result = risky_calculator_custom.invoke({"expression": "hello world"})
+print(f"  自定义错误消息 -- 返回: {result}")
+
+print("\n【关键结论】")
+print("  - 默认行为：工具抛异常 → Agent 崩溃")
+print("  - handle_tool_error=True：工具异常 → 返回错误消息 → Agent 继续运行")
+print("  - 自定义 lambda：可以定制错误消息内容")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>无 <code class="language-python">handle_tool_error</code> 时，<code class="language-python">risky_calculator_normal.invoke(...)</code> 抛出 <code class="language-python">NameError</code></li>
+<li>有 <code class="language-python">handle_tool_error=True</code> 时，异常被捕获，返回字符串 "Error: ..."</li>
+<li>自定义错误消息可以给模型更好的上下文（如"请换个工具"）</li>
+<li>在 Agent 场景中，<code class="language-python">handle_tool_error</code> 至关重要——一次工具失败不应导致整个 Agent 崩溃</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 3</h3>
+
+<p><strong>任务</strong>：定义一个名为 <code class="language-python">fetch_stock_price(stock_code: str) -&gt; float</code> 的工具（模拟调用 API）。故意传入不存在的股票代码。设计三种错误处理策略。思考：对于股票查询场景，哪种错误消息对模型最有帮助？</p>
+
+<hr />
+
+<h2>六、动手实验 4：StructuredTool -- 复杂参数场景</h2>
+
+<p><strong>目标</strong>：当工具需要多个相关参数（如搜索工具需要 keyword + source + limit）时，用 <code class="language-python">StructuredTool</code> 手动定义输入 Schema。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import StructuredTool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+print("=" * 50)
+print("实验 4：StructuredTool -- 复杂参数")
+print("=" * 50)
+
+# 定义业务函数（不需要 @tool 装饰器）
+def search_knowledge_base(
+    keyword: str,
+    source: str = "all",
+    limit: int = 5
+) -> str:
+    """在知识库中搜索文档。"""
+    mock_data = {
+        "python": [
+            ("Python入门指南", "https://docs.python.org/zh-cn/3/", "官方文档"),
+            ("Python Cookbook", "https://python3-cookbook.readthedocs.io/", "社区"),
+        ],
+        "langchain": [
+            ("LangChain 官方文档", "https://python.langchain.com/", "官方文档"),
+            ("LangGraph 教程", "https://langchain-ai.github.io/langgraph/", "官方文档"),
+        ],
+    }
+    results = mock_data.get(keyword.lower(), [])
+    if source != "all":
+        results = [r for r in results if r[2] == source]
+    results = results[:limit]
+    if not results:
+        return f"未找到关于 '{keyword}' 的文档"
+    return "\n".join([f"  - {title} ({source})    {url}" for title, url, source in results])
+
+# 手动定义 StructuredTool（控制 name、description、复杂参数）
+kb_tool = StructuredTool.from_function(
+    func=search_knowledge_base,
+    name="search_knowledge_base",
+    description=(
+        "搜索知识库中的技术文档。"
+        "当用户询问某个技术主题的文档、教程、使用指南时调用。"
+        "keyword：搜索关键词（必填）"
+        "source：文章来源，可选'all'/'官方文档'/'社区'"
+        "limit：返回结果数量上限"
+    ),
+)
+
+print("\n【工具 Schema】")
+print(f"  name: {kb_tool.name}")
+print(f"  description: {kb_tool.description[:80]}...")
+print(f"  args_schema: {kb_tool.args}")
+
+# 绑定并测试
+model_with_tools = model.bind_tools([kb_tool])
+
+print("\n【测试】搜索 LangChain 文档")
+response = model_with_tools.invoke([
+    SystemMessage("你是一个知识库助手，使用 search_knowledge_base 工具搜索文档。"),
+    HumanMessage("帮我找一下 LangChain 的官方文档")
+])
+print(f"  tool_calls: {response.tool_calls}")
+
+if response.tool_calls:
+    for tc in response.tool_calls:
+        result = kb_tool.invoke(tc["args"])
+        print(f"  工具结果:\n{result}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">StructuredTool.from_function()</code> 的三个关键参数：<code class="language-python">func</code>（函数）、<code class="language-python">name</code>（自定义名称）、<code class="language-python">description</code>（自定义描述）</li>
+<li>默认参数（<code class="language-python">source="all"</code>, <code class="language-python">limit=5</code>）也会体现在 Schema 中——模型可以不传这些参数</li>
+<li>当工具的语义比 "一个函数名" 更复杂时，用 StructuredTool 比 @tool 更灵活</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 4</h3>
+
+<p><strong>任务</strong>：用 <code class="language-python">StructuredTool.from_function</code> 定义一个"餐厅推荐"工具。参数包括 <code class="language-python">city</code>（城市）、<code class="language-python">cuisine</code>（菜系，默认 "all"）、<code class="language-python">price_range</code>（价格区间，默认 "all"）。函数返回模拟的餐厅列表。绑定到模型，测试"深圳有什么好吃的川菜馆？"</p>
+
+<hr />
+
+<h2>七、本章核心概念回顾</h2>
+
+<pre><code>┌─────────────────────────────────────────────────────────┐
+│                    工具（Tool）的两种定义方式              │
+├─────────────────────┬───────────────────────────────────┤
+│ @tool 装饰器         │ 最简方式，适用于参数简单的场景      │
+│ StructuredTool      │ 手动定义 Schema，适用于复杂参数     │
+└─────────────────────┴───────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────┐
+│                   工具调用的关键数据流                    │
+│  用户提问 → 模型看 docstring 匹配意图                    │
+│     → 输出 AIMessage(tool_calls=[{name, args}])          │
+│     → 开发者执行 tool.invoke(args) → 得到结果            │
+│     → 包装成 ToolMessage 回传给模型                      │
+│     → 模型结合结果生成最终回复                           │
+└─────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────┐
+│                    错误处理三模式                        │
+│  • 不处理：异常直接抛出 → Agent 崩溃                     │
+│  • handle_tool_error=True → 返回 "Error: ..."           │
+│  • handle_tool_error=lambda → 自定义错误消息             │
+└─────────────────────────────────────────────────────────┘
+</code></pre>
+
+<p><strong>三条黄金法则</strong>：</p>
+<ol>
+<li><strong>docstring 是给人看也是给模型看的</strong>——写得越具体，模型越知道什么时候调用</li>
+<li><strong>工具应该是单一职责的</strong>——一个工具只做一件事，组合留给 Agent</li>
+<li><strong>工具不应该调用模型</strong>——工具做确定性操作，模型做不确定性推理</li>
+</ol>
+
+<hr />
+
+<h2>八、工具设计原则</h2>
+
+<table>
+<thead><tr><th>原则</th><th>说明</th><th>反例</th></tr></thead>
+<tbody>
+<tr><td>单一职责</td><td>一个工具只做一件事</td><td>一个函数既查天气又发邮件</td></tr>
+<tr><td>原子性</td><td>工具调用 = 一个完整的操作单元</td><td>查天气需要连续调两次</td></tr>
+<tr><td>自描述</td><td>docstring 清晰描述"何时用、输入什么、输出什么"</td><td>docstring 只写 "查询天气"</td></tr>
+<tr><td>幂等性</td><td>同样的参数调多次结果一致（查询类）</td><td>工具有副作用如"发邮件"需明确标注</td></tr>
+<tr><td>容错性</td><td>使用 handle_tool_error，不因一次失败崩溃</td><td>工具失败直接 throw 不处理</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead>
+<tr><th>文件</th><th>内容</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-09-Tools工具.md</code></td><td>本教程</td></tr>
+<tr><td><code class="language-python">LangChain-09-Tools工具.html</code></td><td>飞书可复制版本</td></tr>
+<tr><td><code class="language-python">练习题.ipynb</code></td><td>本章练习题（Jupyter Notebook）</td></tr>
+<tr><td><code class="language-python">练习题.html</code></td><td>练习题飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>下一步</strong>：第10章《Agent 智能体》将把工具组合起来——模型不再只是"选一个工具返回 tool_calls"然后由你手动执行，而是自动循环完成"思考 → 调工具 → 拿结果 → 再思考"的完整推理链。</p>
+</blockquote>
+
+</body>
+</html>

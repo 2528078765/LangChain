@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第9章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第9章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固本章核心概念——<strong>@tool 定义、docstring 设计、多工具绑定、错误处理、StructuredTool</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：基础概念</h2>
+<p>确保对 @tool 装饰器和工具的基本用法没有盲区。</p>
+
+<hr />
+
+<h3>第 1 题 -- 写一个简单的 @tool</h3>
+
+<p>用 <code class="language-python">@tool</code> 装饰器定义一个 <code class="language-python">get_weather(city: str) -&gt; str</code> 工具。docstring 需要让模型知道"什么时候调用"。然后用 <code class="language-python">model.bind_tools()</code> 绑定，测试"北京今天天气怎么样？"。</p>
+
+<p>要求：</p>
+<ol>
+<li>函数返回模拟的天气字符串</li>
+<li>docstring 要包含"何时调用"的描述</li>
+<li>打印出 <code class="language-python">tool_calls</code> 的结果</li>
+</ol>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# TODO：定义 @tool 函数
+@tool
+def get_weather(city: str) -> str:
+    """..."""
+
+# TODO：绑定到模型并测试
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气信息。当用户询问天气、温度、会不会下雨时调用此工具。"""
+    weather_data = {
+        "北京": "晴，25°C，微风",
+        "上海": "多云，28°C",
+        "深圳": "雷阵雨，30°C",
+    }
+    return weather_data.get(city, f"{city}：暂无天气数据")
+
+model_with_tools = model.bind_tools([get_weather])
+
+response = model_with_tools.invoke([
+    SystemMessage("你是一个天气助手，使用 get_weather 工具获取天气数据。"),
+    HumanMessage("北京今天天气怎么样？")
+])
+
+print(f"content: {response.content}")
+print(f"tool_calls: {response.tool_calls}")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- docstring 的重要性</h3>
+
+<p>下面有两个版本的 <code class="language-python">get_weather</code> 工具，只有 docstring 不同。<strong>在运行之前</strong>，预测哪个版本模型更可能调用？然后运行验证。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 工具 A：docstring 太简略
+@tool
+def weather_v1(city: str) -> str:
+    """查天气"""
+    return f"{city}：晴天"
+
+# 工具 B：docstring 详细
+@tool
+def weather_v2(city: str) -> str:
+    """查询指定城市的实时天气信息。当用户问'今天天气怎么样'、'会不会下雨'、
+    '需要带伞吗'时使用此工具。返回温度、天气状况和风力。"""
+    return f"{city}：晴天 25°C"
+
+# 测试：同一个问题，看模型对两个工具的反应
+for label, tool_fn in [("版本A（简略）", weather_v1), ("版本B（详细）", weather_v2)]:
+    print(f"\n=== {label} ===")
+    m = model.bind_tools([tool_fn])
+    resp = m.invoke([
+        SystemMessage("你是一个助手。"),
+        HumanMessage("我明天要去北京出差，需要注意什么天气方面的准备？")
+    ])
+    print(f"  tool_calls: {resp.tool_calls}")
+
+# 你的预测：哪个版本模型更可能调用？为什么？
+prediction = ""  # 填写 "A" 或 "B"
+reason = ""      # 填写原因
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>版本 B 更可能被调用。</strong></p>
+<p>原因：docstring 是模型判断"何时调用工具"的唯一依据。版本 A 只有"查天气"两个字，模型难以判断触发场景。版本 B 详细描述了触发语（"今天天气怎么样""会不会下雨""需要带伞吗"），模型能精准匹配用户意图。</p>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- 工具错误处理</h3>
+
+<p>定义一个 <code class="language-python">calculate(expression: str) -&gt; str</code> 工具，用 <code class="language-python">eval()</code> 计算。分别测试无错误处理、<code class="language-python">handle_tool_error=True</code>、自定义错误消息三种方式。</p>
+
+<pre><code class="language-python">from langchain_core.tools import tool
+
+# 版本 1：无错误处理
+@tool
+def calc_v1(expression: str) -> str:
+    """执行数学计算。传入合法的数学表达式，如 '2+3'。"""
+    return f"结果：{eval(expression)}"
+
+# 版本 2：handle_tool_error=True
+@tool(handle_tool_error=True)
+def calc_v2(expression: str) -> str:
+    """执行数学计算。传入合法的数学表达式，如 '2+3'。"""
+    return f"结果：{eval(expression)}"
+
+# 版本 3：自定义错误消息
+@tool(handle_tool_error="计算出错，请检查表达式格式")
+def calc_v3(expression: str) -> str:
+    """执行数学计算。传入合法的数学表达式，如 '2+3'。"""
+    return f"结果：{eval(expression)}"
+
+# 测试
+test_expr = "hello world"
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">test_expr = "hello world"
+
+# 版本 1 -- 没有错误处理，会抛异常
+try:
+    result = calc_v1.invoke({"expression": test_expr})
+    print(f"版本1 结果: {result}")
+except Exception as e:
+    print(f"版本1 抛出异常: {type(e).__name__}: {e}")
+
+# 版本 2 -- 有错误处理，返回错误消息不崩溃
+result = calc_v2.invoke({"expression": test_expr})
+print(f"版本2 结果: {result}")
+
+# 版本 3 -- 自定义错误消息
+result = calc_v3.invoke({"expression": test_expr})
+print(f"版本3 结果: {result}")
+</code></pre>
+<p><strong>结论</strong>：在 Agent 场景中必须使用错误处理，否则一次工具失败会导致整个 Agent 崩溃。</p>
+</div>
+
+<hr />
+
+<h2>第二阶段：动手实践</h2>
+<p>多工具组合和结构化工具定义。</p>
+
+<hr />
+
+<h3>第 4 题 -- 多工具绑定与模型路由</h3>
+
+<p>定义三个工具并绑定到一个模型：<code class="language-python">get_weather</code>、<code class="language-python">get_time</code>、<code class="language-python">translate</code>。测试 3 个不同的问题，观察模型分别选择了哪个工具。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气。当用户问天气、温度时调用。"""
+    data = {"北京": "晴 25°C", "上海": "多云 28°C", "深圳": "雷阵雨 30°C"}
+    return data.get(city, f"{city}：暂无数据")
+
+@tool
+def get_time(city: str) -> str:
+    """查询指定城市的当前时间。当用户问现在几点、时差时调用。"""
+    return f"{city}当前时间 14:30 UTC+8"
+
+@tool
+def translate(text: str, target_lang: str = "英文") -> str:
+    """将文本翻译成指定语言。当用户要求翻译时调用。"""
+    return f"[{target_lang}翻译] {text}"
+
+# TODO：绑定全部工具并测试
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">model_with_tools = model.bind_tools([get_weather, get_time, translate])
+
+tests = [
+    "深圳天气怎么样？",
+    "北京现在几点了？",
+    "把'你好世界'翻译成日语",
+]
+
+for q in tests:
+    resp = model_with_tools.invoke([
+        SystemMessage("你是一个全能助手，根据问题选择合适的工具。"),
+        HumanMessage(q)
+    ])
+    tool_name = resp.tool_calls[0]['name'] if resp.tool_calls else "无"
+    print(f"问题: {q}")
+    print(f"  选择工具: {tool_name}")
+    print()
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- StructuredTool 定义</h3>
+
+<p>使用 <code class="language-python">StructuredTool.from_function()</code> 定义一个"电影推荐"工具。参数包括 <code class="language-python">genre</code>（类型）、<code class="language-python">year_range</code>（年代）、<code class="language-python">limit</code>（数量）。</p>
+
+<pre><code class="language-python">from langchain_core.tools import StructuredTool
+
+def recommend_movies(genre: str, year_range: str = "all", limit: int = 3) -> str:
+    """根据类型和年代推荐电影。"""
+    movies = {
+        "科幻": [("星际穿越", "2014", "9.4"), ("盗梦空间", "2010", "9.3"), ("黑客帝国", "1999", "9.1")],
+        "喜剧": [("三傻大闹宝莱坞", "2009", "9.2"), ("让子弹飞", "2010", "8.9")],
+        "悬疑": [("看不见的客人", "2016", "8.8"), ("禁闭岛", "2010", "8.8")],
+    }
+    results = movies.get(genre, [])[:limit]
+    if not results:
+        return f"未找到 {genre} 类型的电影"
+    return "\n".join([f"  {i+1}. {title} ({year}) 评分：{r}" for i, (title, year, r) in enumerate(results)])
+
+# TODO：用 StructuredTool.from_function 包装
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">movie_tool = StructuredTool.from_function(
+    func=recommend_movies,
+    name="recommend_movies",
+    description="根据电影类型（genre）推荐电影。可指定年代范围（year_range）和返回数量（limit）。当用户想看电影推荐时调用此工具。",
+)
+
+print(f"工具名称: {movie_tool.name}")
+print(f"工具描述: {movie_tool.description[:80]}...")
+result = movie_tool.invoke({"genre": "科幻", "limit": 3})
+print(f"\n测试结果:\n{result}")
+</code></pre>
+<p><strong>关键点</strong>：StructuredTool 让你完全控制 name、description 和 args_schema，不受函数名和 docstring 限制。</p>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- 工具的 args 属性</h3>
+
+<p><code class="language-python">@tool</code> 装饰器会自动从函数的类型标注生成 JSON Schema。补全代码打印 <code class="language-python">name</code>、<code class="language-python">description</code>、<code class="language-python">args</code> 属性。</p>
+
+<pre><code class="language-python">from langchain_core.tools import tool
+
+@tool
+def search_products(keyword: str, category: str = "all", max_price: float = 9999.0, in_stock: bool = True) -> str:
+    """搜索商品。当用户想查找商品、比价、查看库存时调用。"""
+    return f"搜索 {keyword} 在 {category} 分类，价格<={max_price}，仅看有货={in_stock}"
+
+# TODO：补全打印语句
+print(f"工具名称: {search_products.???}")
+print(f"工具描述: {search_products.???}")
+print(f"参数Schema: {search_products.???}")
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">print(f"工具名称: {search_products.name}")
+print(f"工具描述: {search_products.description}")
+print(f"参数Schema: {search_products.args}")
+
+# args 是自动生成的 JSON Schema，包含：
+# - type: "object"
+# - properties: 每个参数的 {type, description, default}
+# - required: 必填参数列表
+# 这就是模型"看到"的工具参数定义
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合调试</h2>
+
+<hr />
+
+<h3>第 7 题 -- 调试：错误代码</h3>
+
+<p>下面的代码有<strong>三处问题</strong>，导致工具无法正常工作。找出并修正。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 问题 1：没有 docstring！
+@tool
+def get_temp(city):
+    return f"{city}：25度"
+
+# 问题 2：没有绑定工具就调用
+response = model.invoke([
+    SystemMessage("你是一个天气助手。"),
+    HumanMessage("北京天气怎么样？")
+])
+
+print(response.tool_calls)  # 永远是空的！
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>三处修正：</strong></p>
+<ol>
+<li><strong>添加 docstring</strong>：<code class="language-python">"""查询指定城市的实时温度。当用户询问天气、温度时调用。"""</code></li>
+<li><strong>添加类型标注</strong>：<code class="language-python">city: str -&gt; str</code>（自动生成 JSON Schema）</li>
+<li><strong>使用 bind_tools</strong>：<code class="language-python">model.bind_tools([get_temp])</code></li>
+</ol>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 智能助手工具箱</h3>
+
+<p>综合本章所有知识点，构建一个"智能助手工具箱"：至少 3 个工具、交互式 CLI、<code class="language-python">/tools</code> 命令。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.tools import tool
+from langchain_core.messages import SystemMessage, HumanMessage, ToolMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气。当用户问天气、温度时调用。"""
+    data = {"北京": "晴 25°C", "上海": "多云 28°C", "深圳": "雷阵雨 30°C"}
+    return data.get(city, f"{city}：暂无天气数据")
+
+@tool(handle_tool_error=True)
+def calculate(expression: str) -> str:
+    """执行数学计算。当用户要求计算时调用。参数为数学表达式。"""
+    return f"计算结果：{eval(expression)}"
+
+@tool
+def search_knowledge(query: str) -> str:
+    """搜索技术知识库。当用户询问技术文档、API用法时调用。"""
+    kb = {
+        "python": "Python 3.14 特性：更好的错误消息。\n安装：https://python.org",
+        "langchain": "LangChain 1.x 使用 create_agent。\n文档：https://python.langchain.com",
+    }
+    for key, val in kb.items():
+        if key in query.lower():
+            return val
+    return f"关于 '{query}' 未找到相关文档"
+
+all_tools = [get_weather, calculate, search_knowledge]
+model_with_tools = model.bind_tools(all_tools)
+
+print("=" * 50)
+print("智能助手工具箱 v1.0")
+print("=" * 50)
+
+while True:
+    user_input = input("\n你：")
+    if user_input.upper() == "Q":
+        break
+    if user_input == "/tools":
+        for t in all_tools:
+            print(f"  {t.name}: {t.description}")
+        continue
+
+    response = model_with_tools.invoke([
+        SystemMessage("你是一个智能助手，根据问题选择合适的工具。"),
+        HumanMessage(user_input)
+    ])
+
+    if response.tool_calls:
+        for tc in response.tool_calls:
+            for t in all_tools:
+                if t.name == tc['name']:
+                    result = t.invoke(tc['args'])
+                    follow_up = model.invoke([
+                        SystemMessage("你是一个智能助手。"),
+                        HumanMessage(user_input),
+                        response,
+                        ToolMessage(content=result, tool_call_id=tc['id'])
+                    ])
+                    print(f"AI：{follow_up.content}")
+                    break
+    else:
+        print(f"AI：{response.content}")
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第九章核心口诀</h2>
+
+<pre><code>工具定义两种方式：@tool 简单、StructuredTool 灵活
+docstring 最重要：模型看描述选工具，不是看代码
+绑定用 bind_tools：把工具注册给模型，模型才知道有哪些工具可用
+错误要处理：handle_tool_error=True 防止一次失败导致崩溃
+</code></pre>
+
+<p><strong>最常见的三种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：忘了写 docstring -- 模型不知道该何时调用工具
+@tool
+def f(x): return x  # 没有 docstring！
+
+# 错误2：忘了 bind_tools -- 模型不知道有工具可用
+model.invoke(...)  # tool_calls 永远是空的
+
+# 错误3：工具没有错误处理 -- 一次异常导致整个流程崩溃
+@tool
+def risky(x): return eval(x)  # 非法输入会直接炸
+</code></pre>
+
+</body>
+</html>

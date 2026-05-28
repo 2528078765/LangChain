@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第13章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第13章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固结构化输出四大核心概念——<strong>with_structured_output、PydanticOutputParser、JsonOutputParser、OutputFixingParser</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：Schema 定义</h2>
+<p>掌握 Pydantic BaseModel 的基础用法。</p>
+
+<hr />
+
+<h3>第 1 题 -- Pydantic Field 类型匹配</h3>
+<p>将左侧的 Python 数据类型与右侧的 Pydantic Field 类型声明配对。</p>
+
+<pre><code class="language-python"># 左侧：(a) "你好" (b) 25 (c) 8.5 (d) ["a","b","c"] (e) 可选 (f) "positive"/"negative"
+# 右侧：A. int  B. str  C. float  D. List[str]  E. Optional[str]  F. Literal["positive","negative"]
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p>(a)=B str | (b)=A int | (c)=C float | (d)=D List[str] | (e)=E Optional[str] | (f)=F Literal</p>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- 补全 Pydantic Schema</h3>
+<p>定义一个 <code class="language-python">Product</code> Schema，包含商品名称、价格、库存数量、标签列表和是否在售。</p>
+
+<pre><code class="language-python">class Product(BaseModel):
+    name: ___ = Field(description="___")   # str
+    price: ___ = Field(description="___")  # float
+    stock: ___ = Field(description="___")  # int
+    tags: ___ = Field(description="___")   # List[str]
+    is_active: ___ = Field(description="___")  # bool
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">class Product(BaseModel):
+    name: str = Field(description="商品名称")
+    price: float = Field(description="商品价格，单位元")
+    stock: int = Field(description="库存数量")
+    tags: List[str] = Field(description="商品标签列表")
+    is_active: bool = Field(description="是否在售")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- with_structured_output 三步走</h3>
+<p>补全代码：用 <code class="language-python">with_structured_output</code> 让模型分析一句话的情感。</p>
+
+<pre><code class="language-python">class SentimentResult(BaseModel):
+    sentiment: str = Field(description="情感：positive/negative/neutral")
+    confidence: float = Field(description="置信度")
+    keywords: List[str] = Field(description="关键词")
+
+structured_model = model.with_structured_output(___)
+result = structured_model.invoke("今天心情很好！")
+print(result.___)  # 访问 sentiment 字段
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">structured_model = model.with_structured_output(SentimentResult)
+result = structured_model.invoke("今天心情很好！")
+print(result.sentiment)
+print(result.confidence)
+print(result.keywords)
+# result.model_dump() 可转 dict
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第二阶段：Parser 实战</h2>
+
+<hr />
+
+<h3>第 4 题 -- PydanticOutputParser vs JsonOutputParser</h3>
+<p>对比两种 Parser 的返回类型和访问方式。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>维度</th><th>PydanticOutputParser</th><th>JsonOutputParser</th></tr></thead>
+<tbody>
+<tr><td>返回类型</td><td>Pydantic 对象（CityInfo）</td><td>dict</td></tr>
+<tr><td>访问字段</td><td><code class="language-python">result.city</code></td><td><code class="language-python">result["city"]</code></td></tr>
+<tr><td>类型校验</td><td>有（自动校验字段类型）</td><td>无</td></tr>
+<tr><td>代码提示</td><td>IDE 自动补全</td><td>无</td></tr>
+</tbody>
+</table>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- 嵌套 Schema 实战</h3>
+<p>定义嵌套的 <code class="language-python">Order</code> 和 <code class="language-python">OrderItem</code> Schema，解析订单文本。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">class OrderItem(BaseModel):
+    product_name: str = Field(description="商品名称")
+    quantity: int = Field(description="购买数量")
+    unit_price: float = Field(description="商品单价")
+
+class Order(BaseModel):
+    order_id: str = Field(description="订单号")
+    customer: str = Field(description="客户姓名")
+    items: List[OrderItem] = Field(description="订单商品列表")
+    total: float = Field(description="订单总金额")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- CommaSeparatedList 场景判断</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>答案：B（列出 10 种常见水果）</strong></p>
+<p>CommaSeparatedListOutputParser 最适合简单列举场景。它返回一个纯列表，不支持复杂结构。</p>
+<p>A/C/D 需要结构化字段与嵌套对象，应该用 <code class="language-python">with_structured_output</code> 或 <code class="language-python">PydanticOutputParser</code>。</p>
+</div>
+
+<hr />
+
+<h2>第三阶段：容错与综合</h2>
+
+<hr />
+
+<h3>第 7 题 -- OutputFixingParser 原理</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>问题1</strong>：字段名是 <code class="language-python">user_name</code>，Schema 要求 <code class="language-python">name</code></p>
+<p><strong>问题2</strong>：<code class="language-python">age</code> 是字符串 <code class="language-python">"二十五"</code>，Schema 要求 int</p>
+<p><strong>问题3</strong>：缺少必填字段 <code class="language-python">email</code></p>
+<p><strong>修复原理</strong>：OutputFixingParser 解析失败时捕获 ValidationError，把原始输出 + 错误信息一起发给 LLM，让 LLM 重新生成正确格式。</p>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 综合信息提取系统</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">class PersonalInfo(BaseModel):
+    name: str = Field(description="姓名")
+    age: int = Field(description="年龄")
+    email: str = Field(description="邮箱地址")
+    phone: str = Field(description="电话号码")
+
+class Education(BaseModel):
+    school: str = Field(description="学校名称")
+    degree: str = Field(description="学历")
+    year: str = Field(description="就读年份")
+
+class WorkExperience(BaseModel):
+    company: str = Field(description="公司名称")
+    position: str = Field(description="职位")
+    years: str = Field(description="工作年限")
+
+class Resume(BaseModel):
+    personal_info: PersonalInfo
+    education: List[Education]
+    work_experience: List[WorkExperience]
+
+structured_model = model.with_structured_output(Resume)
+result = structured_model.invoke(resume_text)
+print(result.personal_info.name)
+for edu in result.education:
+    print(f"- {edu.school}, {edu.degree}, {edu.year}")
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第十三章核心口诀</h2>
+
+<pre><code>结构化输出三件套：定义 Schema → 创建模型 → 调用解析
+首选 with_structured_output：原生 function calling，最可靠
+PydanticOutputParser 做备选：Prompt 引导 + 自动解析
+容错交给 OutputFixingParser：失败后 LLM 自动修复
+</code></pre>
+
+<p><strong>最常见的两种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：用 with_structured_output 后还用 .content 取数据
+result = structured_model.invoke("...")
+print(result.content)     # 报错！Pydantic 对象没有 .content
+print(result.field_name)  # 正确
+
+# 错误2：JsonOutputParser 结果用点号访问
+result = json_parser.parse(resp.content)  # dict
+print(result.name)      # 报错！dict 不能用点号
+print(result["name"])   # 正确
+</code></pre>
+
+</body>
+</html>

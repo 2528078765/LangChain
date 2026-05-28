@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第6章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第6章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固本章核心概念——<strong>Document 对象、文档加载器、文本分割器、chunk 设计原则</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：基础概念</h2>
+<p>确保对 Document 对象和加载器没有盲区。</p>
+
+<hr />
+
+<h3>第 1 题 -- Document 对象结构</h3>
+
+<p>写出 <code class="language-python">Document</code> 的两个核心属性，并说明各自的用途。</p>
+
+<pre><code class="language-python">from langchain_core.documents import Document
+
+# 你的答案：
+# 属性 1：________ 用途：__________________________
+# 属性 2：________ 用途：__________________________
+
+# 创建一个 Document 验证你的答案
+doc = Document(
+    page_content="LangChain 文档处理的实验文本",
+    metadata={"source": "test.txt", "page": 1}
+)
+
+print(f"属性1: {doc.page_content}")
+print(f"属性2: {doc.metadata}")
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>属性</th><th>类型</th><th>用途</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">page_content</code></td><td><code class="language-python">str</code></td><td>文档的正文内容，会被 embedding 和检索</td></tr>
+<tr><td><code class="language-python">metadata</code></td><td><code class="language-python">dict</code></td><td>元数据（来源、页码、作者等），用于过滤和溯源</td></tr>
+</tbody>
+</table>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- 加载器匹配</h3>
+
+<p>将左边的文件类型与右边最合适的加载器配对连线。</p>
+
+<pre><code class="language-python"># 你的答案（填写字母对应的数字）：
+
+# A. PDF 文件           -> 加载器：___
+# B. CSV 表格           -> 加载器：___
+# C. 纯文本文件         -> 加载器：___
+# D. 网页文章           -> 加载器：___
+# E. 整个文件夹         -> 加载器：___
+
+# 可选加载器：
+# 1. TextLoader
+# 2. CSVLoader
+# 3. PyPDFLoader
+# 4. WebBaseLoader
+# 5. DirectoryLoader
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>文件类型</th><th>加载器</th></tr></thead>
+<tbody>
+<tr><td>A. PDF 文件</td><td>3. PyPDFLoader</td></tr>
+<tr><td>B. CSV 表格</td><td>2. CSVLoader</td></tr>
+<tr><td>C. 纯文本文件</td><td>1. TextLoader</td></tr>
+<tr><td>D. 网页文章</td><td>4. WebBaseLoader</td></tr>
+<tr><td>E. 整个文件夹</td><td>5. DirectoryLoader</td></tr>
+</tbody>
+</table>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- RecursiveCharacterTextSplitter 分割优先级</h3>
+
+<p><code class="language-python">RecursiveCharacterTextSplitter</code> 按优先级递归尝试分割。写出默认的分割符优先级顺序。</p>
+
+<pre><code class="language-python">from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+# 你的答案：按优先级从高到低排列以下分隔符
+# \n\n 、 空格 、 \n 、 ""（空字符串）
+
+# 优先级顺序：_____ > _____ > _____ > _____
+
+# 验证：创建一个 splitter 并查看它的 separators
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=200,
+    chunk_overlap=20,
+)
+print("默认 separators:", splitter._separators)
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p>优先级从高到低：<code class="language-python">\n\n</code>（段落） > <code class="language-python">\n</code>（换行） > <code class="language-python">空格</code>（词） > <code class="language-python">""</code>（逐字符）</p>
+<p>中文文本推荐额外添加中文标点：<code class="language-python">["\n\n", "\n", "。", "，", " ", ""]</code></p>
+</div>
+
+<hr />
+
+<h2>第二阶段：动手实践</h2>
+<p>通过实验深入理解 splitter 的行为。</p>
+
+<hr />
+
+<h3>第 4 题 -- 参数对比实验</h3>
+
+<p>用 <code class="language-python">RecursiveCharacterTextSplitter</code> 对不同参数组合分割同一文本，对比 chunk 数量和内容。</p>
+
+<pre><code class="language-python">from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+sample_lines = []
+sample_lines.append("第一章：引言")
+sample_lines.append("")
+sample_lines.append("LangChain 是一个用于构建 LLM 应用的编排框架。它提供了三大核心能力：消息管理、工具调用和文档检索。")
+sample_lines.append("消息管理让你轻松维护多轮对话历史。工具调用让 LLM 能够执行外部操作，例如搜索网页、计算数学公式。")
+sample_lines.append("文档检索是 LangChain 最重要的功能之一，它通过向量搜索找到相关信息并传递给模型。")
+sample_lines.append("")
+sample_lines.append("第二章：文档处理")
+sample_lines.append("")
+sample_lines.append("在 RAG 应用中，文档处理是最关键的第一步。你需要将原始文档加载为 Document 对象，")
+sample_lines.append("然后通过文本分割器切成小块。分割时要注意 chunk_size 和 chunk_overlap 的平衡。")
+sample_lines.append("chunk 太大则检索精度下降，太小则丢失上下文。")
+
+sample = "\n".join(sample_lines)
+
+configs = [
+    (200, 0),
+    (200, 50),
+    (500, 0),
+    (500, 100),
+    (1000, 0),
+]
+
+for size, overlap in configs:
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=size,
+        chunk_overlap=overlap,
+        separators=["\n\n", "\n", "。", "，", " ", ""],
+    )
+    chunks = splitter.split_text(sample)
+    print(f"\nchunk_size={size}, overlap={overlap}: {len(chunks)} chunks")
+    for i, c in enumerate(chunks):
+        print(f"  [{i+1}] (len={len(c)}) {c[:60]}...")
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>预期结果：</strong></p>
+<ul>
+<li>chunk_size=200, overlap=0: 4-6 chunks（有些句子可能被边界切断）</li>
+<li>chunk_size=200, overlap=50: 5-7 chunks（有重叠，边界更连贯）</li>
+<li>chunk_size=500, overlap=0: 2-3 chunks（信息密度更高但可能存在边界断裂）</li>
+<li>chunk_size=500, overlap=100: 2-3 chunks</li>
+<li>chunk_size=1000, overlap=0: 1-2 chunks</li>
+</ul>
+<p><strong>核心观察：</strong></p>
+<ol>
+<li>chunk_size 越大，chunks 数量越<strong>少</strong></li>
+<li>chunk_overlap=0 时，在 chunk_size 较小的配置下（如 200），句子被边界切断的概率最高</li>
+<li>overlap>0 让相邻 chunk 共享一部分内容，确保关键信息不会因边界而丢失</li>
+</ol>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- Document 分割 vs 文本分割</h3>
+
+<p>理解 <code class="language-python">split_documents()</code> 和 <code class="language-python">split_text()</code> 的关键区别。</p>
+
+<pre><code class="language-python">from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+docs = [
+    Document(
+        page_content="文档A的内容。这是一个关于机器学习的介绍。",
+        metadata={"source": "doc_a.txt", "topic": "ML"}
+    ),
+    Document(
+        page_content="文档B的内容。这是一个关于深度学习的介绍。",
+        metadata={"source": "doc_b.txt", "topic": "DL"}
+    ),
+]
+
+splitter = RecursiveCharacterTextSplitter(chunk_size=50, chunk_overlap=0)
+
+# split_text：丢失 metadata
+text_only = " ".join([doc.page_content for doc in docs])
+chunks_from_text = splitter.split_text(text_only)
+
+# split_documents：保留 metadata
+chunks_from_docs = splitter.split_documents(docs)
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>核心区别：</strong></p>
+<table>
+<thead><tr><th>方法</th><th>输入</th><th>输出</th><th>metadata</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">split_text()</code></td><td><code class="language-python">str</code></td><td><code class="language-python">List[str]</code></td><td>没有 metadata</td></tr>
+<tr><td><code class="language-python">split_documents()</code></td><td><code class="language-python">List[Document]</code></td><td><code class="language-python">List[Document]</code></td><td>保留原始 metadata</td></tr>
+</tbody>
+</table>
+<p><strong>做 RAG 时应该用 <code class="language-python">split_documents()</code></strong>，因为 metadata（来源文件、页码）对检索后溯源至关重要——用户看到答案后需要确认"这段信息来自哪个文件的哪一页"。</p>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- Markdown 标题分割</h3>
+
+<p>使用 <code class="language-python">MarkdownHeaderTextSplitter</code> 分割一篇 Markdown 短文，观察 metadata 中的标题层级信息。</p>
+
+<pre><code class="language-python">from langchain_text_splitters import MarkdownHeaderTextSplitter
+
+md_text = (
+    "# 用户手册\n\n"
+    "## 第一章：快速入门\n\n"
+    "欢迎使用我们的产品。本章介绍基本操作。\n\n"
+    "### 1.1 安装\n\n"
+    "下载安装包并运行 setup.exe。\n\n"
+    "### 1.2 注册\n\n"
+    "打开应用，点击注册按钮填写信息。\n\n"
+    "## 第二章：高级功能\n\n"
+    "本章介绍高级功能的使用方法。\n\n"
+    "### 2.1 数据导出\n\n"
+    "支持导出为 CSV 和 JSON 格式。\n"
+)
+
+headers_to_split_on = [
+    ("#", "h1"),
+    ("##", "h2"),
+    ("###", "h3"),
+]
+
+splitter = MarkdownHeaderTextSplitter(
+    headers_to_split_on=headers_to_split_on,
+    strip_headers=False,
+)
+
+chunks = splitter.split_text(md_text)
+
+for i, chunk in enumerate(chunks):
+    print(f"Chunk {i+1}:")
+    print(f"  h1={chunk.metadata.get('h1', 'N/A')}")
+    print(f"  h2={chunk.metadata.get('h2', 'N/A')}")
+    print(f"  h3={chunk.metadata.get('h3', 'N/A')}")
+    print(f"  content 前40字: {chunk.page_content[:40].strip()}")
+    print()
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>预期结果：</strong></p>
+<pre><code>Chunk 1: h1=用户手册, h2=N/A, h3=N/A (头部导航chunk)
+Chunk 2: h1=用户手册, h2=第一章：快速入门, h3=N/A (章节引言)
+Chunk 3: h1=用户手册, h2=第一章：快速入门, h3=1.1 安装
+Chunk 4: h1=用户手册, h2=第一章：快速入门, h3=1.2 注册
+Chunk 5: h1=用户手册, h2=第二章：高级功能, h3=N/A
+Chunk 6: h1=用户手册, h2=第二章：高级功能, h3=2.1 数据导出
+</code></pre>
+<p><strong>关键认知：</strong>metadata 中的 h1/h2/h3 让你可以在检索时过滤"只查第一章"或"只查高级功能"，实现精准的章节级检索。</p>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合应用</h2>
+<p>以下题目模拟真实开发场景中的需求。</p>
+
+<hr />
+
+<h3>第 7 题 -- 设计分割策略</h3>
+
+<p>假设你要为一个法律咨询网站做 RAG 应用，为三种数据源设计分割策略：</p>
+<ul>
+<li>法律条文 PDF（每条约 200-500 字，条款间相互引用）</li>
+<li>判决案例 Markdown（含 #案件名称、##案情、##判决、##依据 等标题层级）</li>
+<li>用户问答 CSV（列：问题、答案，每条约 100-300 字）</li>
+</ul>
+
+<pre><code class="language-python"># 你的分割策略设计
+strategy = {
+    "法律条文 PDF": {
+        "splitter": "填写",
+        "chunk_size": "填写",
+        "chunk_overlap": "填写",
+        "reason": "填写理由"
+    },
+    # ... 其他两项
+}
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>数据源</th><th>分割器</th><th>chunk_size</th><th>overlap</th><th>理由</th></tr></thead>
+<tbody>
+<tr>
+<td>法律条文 PDF</td>
+<td>RecursiveCharacterTextSplitter</td>
+<td>1000-1500</td>
+<td>200-300</td>
+<td>条款间相互引用，需要较大 chunk 保留完整逻辑链条；overlap 防止引用关系被切断</td>
+</tr>
+<tr>
+<td>判决案例 Markdown</td>
+<td>MarkdownHeaderTextSplitter</td>
+<td>500-800</td>
+<td>头部自带标题上下文，overlap 可选</td>
+<td>利用标题层级区分案情/判决/依据，方便按维度检索；标题信息天然提供语义边界</td>
+</tr>
+<tr>
+<td>用户问答 CSV</td>
+<td>RecursiveCharacterTextSplitter</td>
+<td>200-400</td>
+<td>0</td>
+<td>每条问答本身是完整语义单元，不需要分割；CSVLoader 直接按行加载即可，一般不需要再切</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 端到端文档处理管道</h3>
+
+<p>综合本章所有知识点，写一个完整的文档处理管道，包含：加载 -> 分割 -> 统计 -> 质量检查。</p>
+
+<p><strong>验收标准：</strong></p>
+<ul>
+<li>正确统计原始文档数量、总字符数、章节列表</li>
+<li>分割后每个 chunk 保留 metadata（source 和 section）</li>
+<li>质量检查输出 chunk 的最小/最大/平均长度</li>
+<li>检查是否有缺少 metadata 的 chunk</li>
+<li>有模拟检索功能</li>
+</ul>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+# 模拟一份产品手册的不同章节
+raw_docs = [
+    Document(
+        page_content=(
+            "【产品概述】\n本产品是一个智能客服系统，基于大语言模型构建，支持多渠道接入，"
+            "包括网页、微信、APP等。系统具备意图识别、多轮对话、知识库管理、"
+            "人工转接等核心功能。"
+        ),
+        metadata={"source": "manual.md", "section": "产品概述"}
+    ),
+    Document(
+        page_content=(
+            "【安装部署】\n系统支持 Docker 部署和裸机部署两种方式。推荐使用 Docker Compose "
+            "一键部署。环境要求：Linux Ubuntu 20.04+、Python 3.14+、"
+            "16GB 以上内存、50GB 以上磁盘空间。"
+        ),
+        metadata={"source": "manual.md", "section": "安装部署"}
+    ),
+    Document(
+        page_content=(
+            "【API 接口】\n系统提供 RESTful API 和 WebSocket 两种接口。REST API 用于"
+            "同步问答，WebSocket 用于实时对话。认证方式采用 API Key + HMAC 签名。"
+        ),
+        metadata={"source": "manual.md", "section": "API 接口"}
+    ),
+    Document(
+        page_content=(
+            "【常见问题】\nQ: 部署后无法访问？A: 检查防火墙是否放行了 8080 端口。"
+            "Q: 响应太慢？A: 调整模型温度参数或启用缓存。Q: 如何添加自定义知识库？"
+            "A: 在管理后台-知识库管理页面上传文档即可。"
+        ),
+        metadata={"source": "manual.md", "section": "常见问题"}
+    ),
+]
+
+print("=" * 50)
+print("端到端文档处理管道")
+print("=" * 50)
+
+# Step 1: 统计原始信息
+print(f"\n【Step 1】原始文档统计")
+print(f"  文档数: {len(raw_docs)}")
+total_chars = sum(len(doc.page_content) for doc in raw_docs)
+print(f"  总字符数: {total_chars}")
+print(f"  章节列表: {[doc.metadata['section'] for doc in raw_docs]}")
+
+# Step 2: 分割
+print(f"\n【Step 2】文本分割")
+splitter = RecursiveCharacterTextSplitter(
+    chunk_size=150,
+    chunk_overlap=30,
+    separators=["\n\n", "\n", "。", "！", "？", "，", " ", ""],
+)
+chunks = splitter.split_documents(raw_docs)
+print(f"  分割后 chunks 数: {len(chunks)}")
+
+# Step 3: 质量检查
+print(f"\n【Step 3】质量检查")
+min_len = min(len(c.page_content) for c in chunks)
+max_len = max(len(c.page_content) for c in chunks)
+avg_len = sum(len(c.page_content) for c in chunks) / len(chunks)
+oversized = [c for c in chunks if len(c.page_content) > 150]
+missing_meta = [c for c in chunks if not c.metadata]
+
+print(f"  Chunk 长度: min={min_len}, max={max_len}, avg={avg_len:.0f}")
+print(f"  超出 chunk_size 的: {len(oversized)} 个")
+print(f"  缺少 metadata 的: {len(missing_meta)} 个")
+
+# Step 4: 打印全部 chunks
+print(f"\n【Step 4】输出所有 chunks")
+for i, chunk in enumerate(chunks):
+    section = chunk.metadata.get("section", "N/A")
+    print(f"\n  Chunk {i+1} [section: {section}] (len={len(chunk.page_content)}):")
+    print(f"  {chunk.page_content}")
+
+# Step 5: 模拟检索
+print(f"\n{'='*50}")
+print("【模拟检索】")
+print(f"{'='*50}")
+
+query = "系统支持哪些部署方式"
+print(f"查询: '{query}'")
+
+for i, chunk in enumerate(chunks):
+    if any(word in chunk.page_content for word in ["部署", "Docker"]):
+        print(f"\n  命中 Chunk {i+1}:")
+        print(f"  {chunk.page_content[:100]}")
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第六章核心口诀</h2>
+
+<pre><code>Document 两属性：page_content 正文 + metadata 溯源
+加载器分类型：Text PDF CSV Web 各有专用
+分割器遵优先级：段落 > 换行 > 句号 > 逗号 > 空格
+参数要调优：chunk_size 500-1000，overlap 取 10-20%
+专用场景专用器：Markdown 用标题，代码用 AST
+</code></pre>
+
+<p><strong>最常见的两种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：用 split_text 而非 split_documents -> metadata 丢失
+chunks = splitter.split_text(text)  # metadata 没了！
+# 正确：
+chunks = splitter.split_documents(docs)  # metadata 保留
+
+# 错误2：chunk_overlap=0 导致边界句子被切断
+splitter = RecursiveCharacterTextSplitter(chunk_size=200, chunk_overlap=0)
+# 建议：chunk_overlap 至少为 chunk_size 的 10%
+</code></pre>
+
+</body>
+</html>

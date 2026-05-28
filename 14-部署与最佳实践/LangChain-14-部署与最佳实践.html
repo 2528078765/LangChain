@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 部署与最佳实践</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 部署与最佳实践</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。使用 DeepSeek 作为模型提供商，<code class="language-python">uv</code> 作为包管理器。本章聚焦<strong>把 LLM 应用从笔记本搬到生产环境</strong>。</p>
+</blockquote>
+
+<hr />
+
+<h2>一、为什么需要工程化</h2>
+
+<h3>1.1 从 Demo 到 Production 的差距</h3>
+
+<table>
+<thead><tr><th>维度</th><th>Demo（笔记本）</th><th>Production</th></tr></thead>
+<tbody>
+<tr><td>调用方式</td><td><code class="language-python">python script.py</code></td><td>REST API / gRPC</td></tr>
+<tr><td>错误处理</td><td>看报错，手动重试</td><td>自动重试、回退、告警</td></tr>
+<tr><td>成本</td><td>不关心</td><td>每次调用都有成本，需要缓存</td></tr>
+<tr><td>可观测性</td><td><code class="language-python">print()</code></td><td>日志、Trace、Metrics</td></tr>
+<tr><td>安全</td><td>无</td><td>Key 管理、输入过滤、权限控制</td></tr>
+<tr><td>扩展性</td><td>单用户</td><td>并发请求、速率限制</td></tr>
+</tbody>
+</table>
+
+<h3>1.2 本章路线</h3>
+
+<pre><code>LangServe 部署 → FastAPI 流式 SSE → 缓存降成本 → 错误处理 → LangSmith 追踪 → 安全检查
+</code></pre>
+
+<hr />
+
+<h2>二、LangServe：一键部署 Chain 为 REST API</h2>
+
+<h3>2.1 最小可运行服务</h3>
+
+<pre><code class="language-python">from fastapi import FastAPI
+from langserve import add_routes
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是翻译助手，将用户输入翻译为英文。"),
+    ("human", "{input}"),
+])
+chain = prompt | model
+
+app = FastAPI(title="翻译服务")
+add_routes(app, chain, path="/translate")
+# 访问 /docs 看 Swagger，/translate/playground/ 交互式调试
+</code></pre>
+
+<p>启动后访问：</p>
+<ul>
+<li><code class="language-python">http://localhost:8000/docs</code> -- Swagger API 文档</li>
+<li><code class="language-python">http://localhost:8000/translate/playground/</code> -- 交互式调试页</li>
+</ul>
+
+<hr />
+
+<h2>三、动手实验 1：LangServe 部署 RAG Chain</h2>
+
+<pre><code class="language-python"># RAG chain 部署
+rag_chain = (
+    {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    | prompt
+    | model
+    | StrOutputParser()
+)
+
+app = FastAPI(title="知识库问答")
+add_routes(app, rag_chain, path="/qa")
+</code></pre>
+
+<p><strong>运行后观察</strong>：LangServe 自动生成了 <code class="language-python">/qa/invoke</code>、<code class="language-python">/qa/stream</code>、<code class="language-python">/qa/batch</code> 等多个端点，以及交互式 playground 页面。</p>
+
+<hr />
+
+<h2>四、动手实验 2：FastAPI SSE 流式 API</h2>
+
+<pre><code class="language-python">@app.get("/chat/stream")
+async def chat_stream(query: str = "你好"):
+    async def event_generator():
+        async for chunk in model.astream([HumanMessage(query)]):
+            if chunk.content:
+                yield f"data: {chunk.content}\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+    )
+</code></pre>
+
+<hr />
+
+<h2>五、动手实验 3：缓存策略</h2>
+
+<pre><code class="language-python">from langchain_core.caches import InMemoryCache
+from langchain_core.globals import set_llm_cache
+
+set_llm_cache(InMemoryCache())  # 开发环境
+
+# 相同问题缓存命中后 < 0.01 秒响应，且不消耗 API 费用
+result = model.invoke([HumanMessage(question)])
+</code></pre>
+
+<p>生产环境用 <code class="language-python">RedisCache</code> 替代 <code class="language-python">InMemoryCache</code>。</p>
+
+<hr />
+
+<h2>六、动手实验 4：错误处理</h2>
+
+<pre><code class="language-python"># 自动重试（临时故障）
+chain.with_retry(stop_after_attempt=3)
+
+# 模型回退（模型不可用）
+primary.with_fallbacks([fallback_model])
+</code></pre>
+
+<hr />
+
+<h2>七、LangSmith 追踪与安全实践</h2>
+
+<h3>7.1 LangSmith 配置</h3>
+
+<pre><code class="language-bash"># .env
+LANGCHAIN_TRACING_V2=true
+LANGCHAIN_ENDPOINT=https://api.smith.langchain.com
+LANGCHAIN_API_KEY=lsv2_pt_xxxxxxxxxxxxxxxx
+LANGCHAIN_PROJECT=my-project
+</code></pre>
+
+<h3>7.2 安全检查清单</h3>
+
+<table>
+<thead><tr><th>检查项</th><th>实现方式</th></tr></thead>
+<tbody>
+<tr><td>API Key 安全</td><td><code class="language-python">.env</code> 文件 + <code class="language-python">.gitignore</code>，前端不暴露</td></tr>
+<tr><td>输入过滤</td><td>敏感词过滤和长度限制</td></tr>
+<tr><td>Tool 权限</td><td>Tool 描述限制可操作范围</td></tr>
+<tr><td>速率限制</td><td>FastAPI middleware + <code class="language-python">slowapi</code></td></tr>
+<tr><td>日志脱敏</td><td>过滤 API Key、手机号等敏感信息</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h3>动手练习</h3>
+
+<p><strong>练习 1</strong>：把第 13 章的"情感分析"结构化输出 chain 用 LangServe 部署为 API。</p>
+<p><strong>练习 2</strong>：给流式 SSE 端点添加速率限制（5 次/分钟）。</p>
+<p><strong>练习 3</strong>：设计一个 <code class="language-python">CostTracker</code> 回调，记录每天的 LLM API 调用次数和总费用。</p>
+
+<hr />
+
+<h2>总结</h2>
+
+<pre><code>┌──────────────────────────────────────────────────────────────┐
+│                    部署与最佳实践全景图                       │
+├───────────────┬──────────────────────────────────────────────┤
+│ LangServe     │ 一键部署 Chain 为 REST API + playground       │
+│ FastAPI SSE   │ StreamingResponse + .astream() = 流式 API     │
+│ 缓存          │ InMemoryCache(开发) / RedisCache(生产)        │
+│ 错误处理      │ .with_retry() + .with_fallbacks() + try/except│
+│ LangSmith     │ Trace 追踪 + 数据集管理 + A/B 实验            │
+│ 安全          │ Key 管理 + 输入过滤 + 速率限制 + 日志脱敏     │
+└───────────────┴──────────────────────────────────────────────┘
+</code></pre>
+
+<p><strong>核心口诀</strong>：部署用 LangServe，流式用 SSE，省成本用缓存，稳服务用重试，看问题用 Trace。</p>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead><tr><th>文件</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-14-部署与最佳实践.md</code></td><td>本教程</td></tr>
+<tr><td><code class="language-python">LangChain-14-部署与最佳实践.html</code></td><td>飞书可复制版本</td></tr>
+<tr><td><code class="language-python">练习题.ipynb</code></td><td>本章练习题（Jupyter Notebook）</td></tr>
+<tr><td><code class="language-python">练习题.html</code></td><td>练习题飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>下一步</strong>：第15章《实战项目》将串联前 14 章的所有知识，完成三个完整的 LLM 项目。</p>
+</blockquote>
+
+</body>
+</html>

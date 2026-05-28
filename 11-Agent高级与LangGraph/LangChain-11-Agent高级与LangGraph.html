@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第11章：Agent 高级与 LangGraph 入门</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第11章：Agent 高级与 LangGraph 入门</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。使用 DeepSeek 作为模型提供商。本章拆解 <code class="language-python">create_agent</code> 的底层——LangGraph 的 StateGraph，让你从"会用 Agent"升级到"能自定义 Agent 流程"。</p>
+</blockquote>
+
+<hr />
+
+<h2>一、为什么需要 LangGraph</h2>
+
+<h3>1.1 <code class="language-python">create_agent</code> 的局限</h3>
+
+<p>第10章的 <code class="language-python">create_agent</code> 流程固定：观察 -> 思考 -> 行动 -> 观察 -> ... -> 回答。如果需求超出这个模式：</p>
+
+<table>
+<thead><tr><th>需求</th><th>create_agent 能做到吗？</th></tr></thead>
+<tbody>
+<tr><td>调工具前先做摘要（节省 token）</td><td>不行</td></tr>
+<tr><td>工具返回后插入人工审核节点</td><td>不行</td></tr>
+<tr><td>根据用户意图路由到不同处理链</td><td>不行</td></tr>
+<tr><td>多个 Agent 之间互相委托任务</td><td>不行</td></tr>
+<tr><td>循环次数限制、超时控制</td><td>不行</td></tr>
+</tbody>
+</table>
+
+<p><strong>LangGraph 就是解决这些问题的工作流引擎</strong>。</p>
+
+<h3>1.2 LangGraph 的核心思想：图（Graph）</h3>
+
+<pre><code>      [Start]
+         |
+      [Agent Node]  ← 调用 LLM，决定下一步
+       /       \
+ tool_calls?   no tool_calls?
+     /             \
+[Tool Node]    [END] → 输出最终回复
+     \
+      └→ 回到 [Agent Node]
+</code></pre>
+
+<p>图的本质是三个元素：<strong>State（状态）、Node（节点）、Edge（边）</strong>。</p>
+
+<hr />
+
+<h2>二、核心抽象：StateGraph</h2>
+
+<h3>2.1 State -- 图的状态</h3>
+
+<p>用 <code class="language-python">TypedDict</code> 或 <code class="language-python">BaseModel</code> 定义。所有节点共享。</p>
+
+<pre><code class="language-python">from typing import TypedDict, Annotated
+from langgraph.graph.message import add_messages
+
+class AgentState(TypedDict):
+    messages: Annotated[list, add_messages]  # 自动追加而非覆盖
+</code></pre>
+
+<h3>2.2 Node -- 图的节点</h3>
+
+<p>普通 Python 函数，接收 State，返回部分更新：</p>
+
+<pre><code class="language-python">def my_node(state: AgentState) -> dict:
+    return {"messages": [AIMessage("节点执行完毕")]}
+</code></pre>
+
+<h3>2.3 Edge -- 图的边</h3>
+
+<ul>
+<li><strong>普通边</strong>：<code class="language-python">graph.add_edge("A", "B")</code></li>
+<li><strong>条件边</strong>：<code class="language-python">graph.add_conditional_edges("A", router, {...})</code></li>
+</ul>
+
+<h3>2.4 compile() -- 编译图</h3>
+
+<pre><code class="language-python">graph = builder.compile(checkpointer=MemorySaver())</code></pre>
+
+<h3>2.5 关键洞察</h3>
+
+<p><strong><code class="language-python">create_agent</code> 就是一个预配置的 LangGraph 图</strong>：agent_node + tool_node + 条件边。拆开理解后，你就能在任意位置插入自定义逻辑。</p>
+
+<hr />
+
+<h2>三、动手实验 1：第一个 StateGraph -- A->B->END</h2>
+
+<p><strong>目标</strong>：理解 StateGraph 的构建步骤。</p>
+
+<pre><code class="language-python">from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
+
+class MyState(TypedDict):
+    counter: int
+    log: list
+
+def node_a(state: MyState) -> dict:
+    new_counter = state.get("counter", 0) + 1
+    print(f"  [节点A] counter: {state.get('counter', 0)} -> {new_counter}")
+    return {"counter": new_counter, "log": state.get("log", []) + ["A 执行了"]}
+
+def node_b(state: MyState) -> dict:
+    new_counter = state["counter"] * 2
+    print(f"  [节点B] counter: {state['counter']} -> {new_counter}")
+    return {"counter": new_counter, "log": state["log"] + ["B 执行了"]}
+
+builder = StateGraph(MyState)
+builder.add_node("node_a", node_a)
+builder.add_node("node_b", node_b)
+builder.add_edge(START, "node_a")
+builder.add_edge("node_a", "node_b")
+builder.add_edge("node_b", END)
+
+graph = builder.compile()
+result = graph.invoke({"counter": 0, "log": []})
+
+print(f"\n最终: counter={result['counter']}, log={result['log']}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：构建步骤：State -> Node 函数 -> add_node -> add_edge -> compile -> invoke。输出：counter 从 0 到 1 到 2。</p>
+
+<hr />
+
+<h3>动手练习 1</h3>
+
+<p><strong>任务</strong>：创建 3 个节点的图：<code class="language-python">multiply_by_3</code> -> <code class="language-python">add_10</code> -> <code class="language-python">subtract_5</code>。初始 counter=4。</p>
+
+<hr />
+
+<h2>四、动手实验 2：条件边 -- 按意图路由</h2>
+
+<p><strong>目标</strong>：根据用户意图路由到"知识库"或"闲聊"。</p>
+
+<pre><code class="language-python">def route_by_intent(state: RouterState) -> str:
+    """根据分类结果路由"""
+    last_ai = state["messages"][-1]
+    if "knowledge" in last_ai.content.lower():
+        return "knowledge"
+    else:
+        return "chat"
+
+builder.add_conditional_edges(
+    "classifier",
+    route_by_intent,
+    {"knowledge": "knowledge", "chat": "chat"}
+)
+</code></pre>
+
+<p><strong>关键</strong>：路由函数返回字符串，映射字典决定目标节点。这是 RAG、多 Agent 的基础模式。</p>
+
+<hr />
+
+<h3>动手练习 2</h3>
+
+<p><strong>任务</strong>：增加"计算"路由——如果用户想算数，路由到 <code class="language-python">calculator_node</code>。</p>
+
+<hr />
+
+<h2>五、动手实验 3：手工实现 Agent 循环（核心实验）</h2>
+
+<p><strong>目标</strong>：不用 <code class="language-python">create_agent</code>，用 StateGraph 手工实现 Agent 循环。</p>
+
+<pre><code class="language-python"># 核心结构：只两个节点
+builder.add_node("agent", agent_node)  # 调 LLM（绑定了 tools）
+builder.add_node("tools", tool_node)    # 执行工具
+
+builder.add_edge(START, "agent")
+
+# agent -> tools 或 agent -> END
+builder.add_conditional_edges(
+    "agent",
+    should_continue,  # 判断 AIMessage 是否有 tool_calls
+    {"tools": "tools", END: END}
+)
+
+# tools -> agent（循环回来）
+builder.add_edge("tools", "agent")
+
+graph = builder.compile(checkpointer=MemorySaver())
+</code></pre>
+
+<p><strong>关键洞察</strong>：这就是 <code class="language-python">create_agent</code> 的底层实现——一个精心构建的 StateGraph。理解这点后，你就可以在任意位置插入自定义节点。</p>
+
+<hr />
+
+<h3>动手练习 3</h3>
+
+<p><strong>任务</strong>：增加 <code class="language-python">summary_node</code>——当消息超过 8 条时，先做摘要压缩再继续。</p>
+
+<hr />
+
+<h2>六、动手实验 4：插入自定义节点</h2>
+
+<p><strong>目标</strong>：在工具执行前后插入日志/审计节点。</p>
+
+<pre><code class="language-python"># 修改边的连接即可插入节点
+builder2.add_conditional_edges(
+    "agent", should_continue,
+    {"tools": "pre_log", END: END}  # 先去日志节点
+)
+builder2.add_edge("pre_log", "tools")
+builder2.add_edge("tools", "post_log")
+builder2.add_edge("post_log", "agent")
+</code></pre>
+
+<p>这就是 LangGraph 相比 <code class="language-python">create_agent</code> 的核心优势——<strong>完全控制流程的每一跳</strong>。</p>
+
+<hr />
+
+<h3>动手练习 4</h3>
+
+<p><strong>任务</strong>：实现 <code class="language-python">human_approval_node</code>——工具执行前用 <code class="language-python">input()</code> 等待人工确认。</p>
+
+<hr />
+
+<h2>七、多 Agent 模式概览</h2>
+
+<table>
+<thead><tr><th>模式</th><th>结构</th><th>适用场景</th></tr></thead>
+<tbody>
+<tr><td>Supervisor Agent</td><td>监督者 -> [Agent A, B, C]</td><td>复杂任务分解，各有专长</td></tr>
+<tr><td>Swarm</td><td>Agent A &lt;-&gt; Agent B &lt;-&gt; Agent C</td><td>互相 handoff 移交任务</td></tr>
+</tbody>
+</table>
+
+<p>实现关键：<code class="language-python">Command(goto="target_node")</code> 实现动态跳转。</p>
+
+<hr />
+
+<h2>八、本章核心概念回顾</h2>
+
+<pre><code>┌─────────────────────────────────────────────────────────┐
+│                StateGraph 构建公式                       │
+│                                                         │
+│   1. State = TypedDict / BaseModel                      │
+│   2. Node = Python 函数(state -> dict)                  │
+│   3. add_node(name, func)                               │
+│   4. add_edge(from, to)                                 │
+│   5. add_conditional_edges(from, router, {k: target})   │
+│   6. compile() → graph                                  │
+│   7. graph.invoke(state) → result                       │
+└─────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────┐
+│             create_agent 拆解 = 一个 LangGraph 图         │
+│                                                         │
+│   START -> agent_node (LLM + tools)                     │
+│              ├─ 有 tool_calls -> tool_node -> agent     │
+│              └─ 无 tool_calls -> END                    │
+└─────────────────────────────────────────────────────────┘
+</code></pre>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead><tr><th>文件</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-11-Agent高级与LangGraph.md</code></td><td>本教程</td></tr>
+<tr><td><code class="language-python">LangChain-11-Agent高级与LangGraph.html</code></td><td>飞书可复制版本</td></tr>
+<tr><td><code class="language-python">练习题.ipynb</code></td><td>本章练习题（Jupyter Notebook）</td></tr>
+<tr><td><code class="language-python">练习题.html</code></td><td>练习题飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>下一步</strong>：第12章《流式输出与 Callbacks》将学习实时展示 LLM 输出、监控 token 消耗和自定义审计日志。</p>
+</blockquote>
+
+</body>
+</html>

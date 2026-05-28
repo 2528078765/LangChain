@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第2章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第2章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固本章六个核心概念——<strong>模型参数调优、token 计数、bind_tools、with_structured_output、回退链、缓存</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：参数与成本</h2>
+<p>掌握 temperature、max_tokens 和 token 计数。</p>
+
+<hr />
+
+<h3>第 1 题 -- 参数填空题</h3>
+
+<p>下面的代码三次调用模型，每次指定了不同的 temperature 和 max_tokens。请在每个注释处填写正确的参数名。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+prompt = "用一句话介绍 Python 语言的特点。"
+
+# 1. 确定性的回答（每次都一样）
+response1 = model.invoke(prompt, ________=0, max_tokens=50)
+print(f"确定性: {response1.content.strip()}")
+
+# 2. 有创意的回答（每次不一样）
+response2 = model.invoke(prompt, ________=1.0, max_tokens=80)
+print(f"\n有创意: {response2.content.strip()}")
+
+# 3. 限制输出长度
+response3 = model.invoke(prompt, temperature=0.5, ________=30)
+print(f"\n限制长度: {response3.content.strip()}")
+print(f"  实际长度: {len(response3.content)} 字符")
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+
+<table>
+<thead><tr><th>位置</th><th>参数名</th><th>值</th><th>含义</th></tr></thead>
+<tbody>
+<tr><td>第一个空</td><td><code class="language-python">temperature</code></td><td>0</td><td>确定性输出，每次结果一样</td></tr>
+<tr><td>第二个空</td><td><code class="language-python">temperature</code></td><td>1.0</td><td>高随机性，每次回答不同</td></tr>
+<tr><td>第三个空</td><td><code class="language-python">max_tokens</code></td><td>30</td><td>限制回复最多 30 token</td></tr>
+</tbody>
+</table>
+
+<pre><code class="language-python"># 修正后的代码：
+response1 = model.invoke(prompt, temperature=0, max_tokens=50)
+response2 = model.invoke(prompt, temperature=1.0, max_tokens=80)
+response3 = model.invoke(prompt, temperature=0.5, max_tokens=30)
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- Token 成本计算器</h3>
+
+<p>写一个函数 <code class="language-python">estimate_cost(text)</code>，计算一段文本的估算成本。</p>
+<ul>
+<li>用 <code class="language-python">model.get_num_tokens()</code> 估算 token 数</li>
+<li>输入价格：1元/百万 token，输出价格：2元/百万 token</li>
+<li>函数返回：一个 dict，包含 <code class="language-python">token_count</code>, <code class="language-python">input_cost</code>, <code class="language-python">output_cost</code></li>
+</ul>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+def estimate_cost(text):
+    # TODO：估算 token 数
+    # TODO：计算输入成本（1元/百万token）
+    # TODO：计算输出成本（2元/百万token）
+    pass
+
+# 测试
+texts = ["你好", "写一篇关于人工智能发展历史的5000字论文"]
+for t in texts:
+    result = estimate_cost(t)
+    print(f"文本: {t[:30]}...")
+    print(f"  token数: {result.get('token_count', 'N/A')}")
+    print(f"  输入成本: {result.get('input_cost', 'N/A')} 元")
+    print(f"  输出成本: {result.get('output_cost', 'N/A')} 元")
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">def estimate_cost(text):
+    token_count = model.get_num_tokens(text)
+    input_cost = (token_count / 1_000_000) * 1.0
+    output_cost = (token_count / 1_000_000) * 2.0
+    return {
+        "token_count": token_count,
+        "input_cost": round(input_cost, 8),
+        "output_cost": round(output_cost, 8)
+    }
+
+# 输出示例：
+# 文本: "你好"  -> token数: ~1-2, 输入成本: ~0.000002 元
+# 长文本:       -> token数: ~20-30, 成本也很低
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- 实际用量 vs 预估</h3>
+
+<p>下面的代码调用了模型，补全代码来获取实际的 token 用量，并与 <code class="language-python">get_num_tokens_from_messages</code> 的预估值做对比。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+messages = [HumanMessage("请详细解释一下机器学习中过拟合的概念，以及如何防止过拟合。")]
+
+# TODO 1：预估输入 token
+# estimated_input =
+
+# TODO 2：实际调用模型
+# response =
+
+# TODO 3：从 response.usage_metadata 获取实际用量
+# actual_input =
+# actual_output =
+# actual_total =
+
+print(f"预估输入 token: {estimated_input}")
+print(f"实际输入 token: {actual_input}")
+print(f"实际输出 token: {actual_output}")
+print(f"实际总 token:   {actual_total}")
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">estimated_input = model.get_num_tokens_from_messages(messages)
+
+response = model.invoke(messages, max_tokens=200)
+
+usage = response.usage_metadata
+actual_input = usage.get('input_tokens', 0)
+actual_output = usage.get('output_tokens', 0)
+actual_total = usage.get('total_tokens', 0)
+
+print(f"预估输入 token: {estimated_input}")
+print(f"实际输入 token: {actual_input}")
+print(f"实际输出 token: {actual_output}")
+print(f"实际总 token:   {actual_total}")
+print(f"\n预估值差异: {actual_input - estimated_input} token (消息包装开销)")
+</code></pre>
+<p>预估值通常略低于实际值，因为预估不包含消息包装（role 标记等）的 token 开销。</p>
+</div>
+
+<hr />
+
+<h2>第二阶段：工具与结构化输出</h2>
+<p>掌握 bind_tools 和 with_structured_output 的使用。</p>
+
+<hr />
+
+<h3>第 4 题 -- 定义并绑定工具</h3>
+
+<p>定义两个工具，然后把它们绑到模型上，测试不同的问法：</p>
+<ol>
+<li><code class="language-python">get_time(city)</code> — 返回该城市的模拟当前时间</li>
+<li><code class="language-python">translate(text, target_lang)</code> — 模拟翻译功能</li>
+</ol>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from langchain_core.tools import tool
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# TODO 1：定义工具 get_time
+# @tool
+# def get_time(city: str) -> str:
+#     ...
+
+# TODO 2：定义工具 translate
+
+# TODO 3：绑定工具
+# model_with_tools = model.bind_tools([...])
+
+# TODO 4：测试问题
+# "东京现在几点了？"
+# "把'你好世界'翻译成英文"
+# "帮我查一下伦敦时间，然后把'hello'翻译成中文"  -- 看看会不会触发多个 tool_calls
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">@tool
+def get_time(city: str) -> str:
+    '''查询指定城市的当前时间。参数 city 是城市名。'''
+    return f"{city}当前时间是 14:30（模拟）"
+
+@tool
+def translate(text: str, target_lang: str) -> str:
+    '''将文本翻译成目标语言。参数 text 是待翻译文本，target_lang 是目标语言。'''
+    return f"'{text}' 翻译成{target_lang}：<翻译结果>（模拟）"
+
+model_with_tools = model.bind_tools([get_time, translate])
+
+questions = [
+    "东京现在几点了？",
+    "把'你好世界'翻译成英文",
+    "帮我查一下伦敦时间，然后把'hello'翻译成中文"
+]
+
+for q in questions:
+    print(f"\n问: {q}")
+    response = model_with_tools.invoke([HumanMessage(q)])
+    print(f"  content: {response.content}")
+    print(f"  tool_calls: {response.tool_calls}")
+    if response.tool_calls:
+        for tc in response.tool_calls:
+            print(f"    -> {tc['name']}({tc['args']})")
+</code></pre>
+<p><strong>观察要点</strong>：第三个问题可能会触发 2 个 tool_calls——模型同时调用 get_time 和 translate。</p>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- 结构化输出：提取论文信息</h3>
+
+<p>定义一个 Pydantic 模型 <code class="language-python">PaperInfo</code>，然后用 <code class="language-python">with_structured_output</code> 让模型从一段描述中提取结构化信息。</p>
+
+<p>字段要求：<code class="language-python">title</code>(str)、<code class="language-python">authors</code>(list[str])、<code class="language-python">year</code>(int)、<code class="language-python">keywords</code>(list[str])、<code class="language-python">abstract_zh</code>(str)</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from pydantic import BaseModel, Field
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# TODO：定义 PaperInfo 并绑定
+text = "这是一篇2024年发表在Nature上的论文《Attention Is All You Need》的重新评估版本。作者包括Ashish Vaswani、Noam Shazeer和Niki Parmar。论文主要讨论了Transformer架构、注意力机制、自监督学习和神经网络等关键词。"
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">class PaperInfo(BaseModel):
+    '''论文信息结构化提取'''
+    title: str = Field(description="论文标题")
+    authors: list[str] = Field(description="作者列表")
+    year: int = Field(description="发表年份")
+    keywords: list[str] = Field(description="关键词列表")
+    abstract_zh: str = Field(description="中文摘要，100字以内")
+
+structured_model = model.with_structured_output(PaperInfo)
+
+result = structured_model.invoke(text)
+
+print(f"类型: {type(result).__name__}")
+print(f"标题: {result.title}")
+print(f"作者: {', '.join(result.authors)}")
+print(f"年份: {result.year}")
+print(f"关键词: {', '.join(result.keywords)}")
+print(f"摘要: {result.abstract_zh}")
+</code></pre>
+<p><strong>关键点</strong>：<code class="language-python">result</code> 是 <code class="language-python">PaperInfo</code> 对象，不是 <code class="language-python">AIMessage</code>。字段类型自动转换好了（如 year 是 int）。</p>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- temperature 实战对比</h3>
+
+<p>用 temperature 0、0.3、0.7、1.0 让模型"写一段100字的科幻故事开头"，对比四个版本的差异。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+prompt = "写一段100字的科幻故事开头，要有悬念感。"
+
+# TODO：用 4 个 temperature 值各调用一次，并排对比
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">print("=" * 50)
+print("temperature 科幻故事对比")
+print("=" * 50)
+
+for temp in [0, 0.3, 0.7, 1.0]:
+    response = model.invoke(prompt, temperature=temp, max_tokens=200)
+    print(f"\ntemp={temp}:")
+    print(f"  {response.content.strip()[:120]}...")
+</code></pre>
+<p><strong>观察要点</strong>：temp=0 的故事最"安全"但可能比较平淡；temp=1.0 的故事最富想象力但可能不连贯。0.3-0.7 通常是创意写作的甜点区。</p>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合应用</h2>
+<p>综合运用多个知识点。</p>
+
+<hr />
+
+<h3>第 7 题 -- 交互式温度调参器</h3>
+
+<p>写一个交互式命令行程序，支持以下命令：</p>
+<ul>
+<li>先输入一个问题</li>
+<li><code class="language-python">/temp &lt;数字&gt;</code> 修改 temperature</li>
+<li><code class="language-python">/ask</code> 以当前 temperature 重新问模型</li>
+<li><code class="language-python">/new &lt;问题&gt;</code> 换一个新问题</li>
+<li><code class="language-python">Q</code> 退出</li>
+</ul>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+current_temp = 0.7
+current_question = "用一句话介绍北京"
+
+print("=" * 50)
+print("交互式温度调参器")
+print(f"当前问题: {current_question}")
+print(f"当前温度: {current_temp}")
+print("命令: /temp &lt;数字&gt; | /ask | /new &lt;问题&gt; | Q")
+print("=" * 50)
+
+while True:
+    user_input = input("\n> ")
+
+    if user_input.upper() == "Q":
+        print("再见！")
+        break
+
+    # TODO：处理各命令
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">while True:
+    user_input = input("\n> ")
+
+    if user_input.upper() == "Q":
+        print("再见！")
+        break
+
+    elif user_input.startswith("/temp"):
+        try:
+            new_temp = float(user_input[6:])
+            if 0 <= new_temp <= 1:
+                current_temp = new_temp
+                print(f"  温度已设为 {current_temp}")
+            else:
+                print("  温度范围: 0 ~ 1")
+        except ValueError:
+            print("  用法: /temp 0.8")
+
+    elif user_input == "/ask":
+        print(f"\n  问题: {current_question}")
+        print(f"  温度: {current_temp}")
+        print("  模型回复:")
+        response = model.invoke(current_question, temperature=current_temp, max_tokens=200)
+        print(f"    {response.content.strip()}")
+
+    elif user_input.startswith("/new"):
+        new_q = user_input[5:].strip()
+        if new_q:
+            current_question = new_q
+            print(f"  问题已更新: {current_question}")
+        else:
+            print("  用法: /new <问题内容>")
+
+    else:
+        print("  未知命令，可用: /temp /ask /new Q")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 智能问答终端</h3>
+
+<p>综合本章所有知识，写一个完整的 AI 问答终端。功能清单：</p>
+
+<table>
+<thead>
+<tr><th>命令</th><th>功能</th><th>涉及知识点</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">/temp &lt;N&gt;</code></td><td>修改 temperature</td><td>temperature 参数</td></tr>
+<tr><td><code class="language-python">/maxlen &lt;N&gt;</code></td><td>修改 max_tokens</td><td>max_tokens 参数</td></tr>
+<tr><td><code class="language-python">/tokens &lt;文本&gt;</code></td><td>估算 token 数</td><td>get_num_tokens</td></tr>
+<tr><td><code class="language-python">/cost</code></td><td>查看本次会话总 token 消耗和费用</td><td>usage_metadata</td></tr>
+<tr><td><code class="language-python">/status</code></td><td>查看当前设置</td><td>综合</td></tr>
+<tr><td><code class="language-python">Q</code></td><td>退出</td><td>--</td></tr>
+</tbody>
+</table>
+
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li><code class="language-python">/temp 0.3</code> 后对话明显变确定</li>
+<li><code class="language-python">/maxlen 50</code> 后回复变短</li>
+<li><code class="language-python">/tokens</code> 能估算任意文本的 token 数</li>
+<li><code class="language-python">/cost</code> 显示累计 token 消耗和预估费用</li>
+</ul>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+current_temp = 0.7
+current_max_tokens = 200
+total_input_tokens = 0
+total_output_tokens = 0
+
+print("=" * 50)
+print("智能问答终端 v2.0")
+print("命令: Q | /temp <N> | /maxlen <N> | /tokens <文本> | /cost | /status")
+print("=" * 50)
+
+while True:
+    user_input = input("\n你: ")
+
+    if user_input.upper() == "Q":
+        print("再见！")
+        break
+
+    # TODO：实现所有命令和对话逻辑
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">while True:
+    user_input = input("\n你: ")
+
+    if user_input.upper() == "Q":
+        print("再见！")
+        break
+
+    elif user_input.startswith("/temp"):
+        try:
+            current_temp = float(user_input[6:])
+            if 0 <= current_temp <= 1:
+                print(f"  温度已设为 {current_temp}")
+            else:
+                print("  温度范围: 0 ~ 1")
+        except ValueError:
+            print("  用法: /temp 0.8")
+
+    elif user_input.startswith("/maxlen"):
+        try:
+            current_max_tokens = int(user_input[8:])
+            if current_max_tokens > 0:
+                print(f"  最大长度已设为 {current_max_tokens}")
+            else:
+                print("  长度必须 > 0")
+        except ValueError:
+            print("  用法: /maxlen 500")
+
+    elif user_input.startswith("/tokens"):
+        text = user_input[8:].strip()
+        if text:
+            num = model.get_num_tokens(text)
+            print(f"  文本: \"{text[:30]}...\"")
+            print(f"  估算 token 数: {num}")
+        else:
+            print("  用法: /tokens <文本内容>")
+
+    elif user_input == "/cost":
+        input_cost = (total_input_tokens / 1_000_000) * 1.0
+        output_cost = (total_output_tokens / 1_000_000) * 2.0
+        total_cost = input_cost + output_cost
+        print(f"\n  ==== 会话成本统计 ====")
+        print(f"  累计输入 token:  {total_input_tokens}")
+        print(f"  累计输出 token:  {total_output_tokens}")
+        print(f"  总 token:        {total_input_tokens + total_output_tokens}")
+        print(f"  预估费用:        约 {total_cost:.6f} 元")
+
+    elif user_input == "/status":
+        print(f"\n  ==== 当前设置 ====")
+        print(f"  温度 (temperature): {current_temp}")
+        print(f"  最大长度 (max_tokens): {current_max_tokens}")
+        print(f"  累计输入 token: {total_input_tokens}")
+        print(f"  累计输出 token: {total_output_tokens}")
+
+    else:
+        response = model.invoke(
+            user_input,
+            temperature=current_temp,
+            max_tokens=current_max_tokens
+        )
+        print(f"AI: {response.content.strip()}")
+
+        usage = response.usage_metadata
+        if usage:
+            total_input_tokens += usage.get('input_tokens', 0)
+            total_output_tokens += usage.get('output_tokens', 0)
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第二章核心口诀</h2>
+
+<pre><code>温度零是确定性，温度一是创造型
+Token 计数估成本，max_tokens 控长度
+bind_tools 声明工具，模型决定调不调
+structured_output 强制格式，Pydantic 自动解析
+fallback 链上保底，InMemoryCache 省时省钱
+</code></pre>
+
+<p><strong>最常见的两种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：忘记在 invoke 时传 temperature，每次用默认值，以为自己在调参
+model.invoke(prompt)  # 使用的是模型默认 temperature，不是你以为的！
+
+# 错误2：把 tool_calls 当成已执行，直接拿结果
+response = model_with_tools.invoke(...)
+print(response.tool_calls)  # 这只是调用意图，没有真正执行！
+</code></pre>
+
+</body>
+</html>

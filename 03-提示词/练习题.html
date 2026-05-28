@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第3章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第3章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固本章四个核心概念——<strong>ChatPromptTemplate、Few-shot 学习、语义选择器、MessagesPlaceholder</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：模板基础</h2>
+<p>掌握 ChatPromptTemplate 的构建和变量填充。</p>
+
+<hr />
+
+<h3>第 1 题 -- 模板填空题</h3>
+
+<p>下面是一个不完整的 ChatPromptTemplate 定义，补全缺失的 <code class="language-python">{变量}</code> 和模板结构。</p>
+
+<pre><code class="language-python">from langchain_core.prompts import ChatPromptTemplate
+
+# TODO：补全模板中的 {变量} 占位符
+template = ChatPromptTemplate.from_messages([
+    ("system", "你是一个{role}。你的风格是{style}。"),
+    ("human", "请帮我{task}。具体要求：{requirement}"),
+])
+
+result = template.invoke({
+    "role": "代码审查专家",
+    "style": "严格但不刻薄",
+    "task": "审查这段 Python 代码",
+    "requirement": "重点检查空指针和资源泄露",
+})
+
+for i, msg in enumerate(result):
+    print(f"{i+1}. [{msg.type}] {msg.content}")
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p>填空处就是 <code class="language-python">{role}</code>、<code class="language-python">{style}</code>、<code class="language-python">{task}</code>、<code class="language-python">{requirement}</code> 这四个占位符。用 <code class="language-python">.invoke(dict)</code> 时 dict 中的 key 名必须与模板中的变量名完全一致。</p>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- 构建邮件模板</h3>
+
+<p>用 ChatPromptTemplate 构建一个邮件生成模板。要求：</p>
+<ul>
+<li>SystemMessage：你是一个专业的商务邮件撰写助手</li>
+<li>HumanMessage 变量：<code class="language-python">{recipient}</code>（收件人）、<code class="language-python">{purpose}</code>（邮件目的）、<code class="language-python">{tone}</code>（语气）</li>
+<li>生成完整的邮件内容（称呼+正文+落款）</li>
+</ul>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.prompts import ChatPromptTemplate
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# TODO：构建邮件模板
+# email_template = ChatPromptTemplate.from_messages([...])
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">email_template = ChatPromptTemplate.from_messages([
+    ("system", "你是一个专业的商务邮件撰写助手。生成完整的邮件，包含称呼、正文、落款。"),
+    ("human", "收件人：{recipient}\n目的：{purpose}\n语气要求：{tone}\n\n请生成邮件："),
+])
+
+test_cases = [
+    {"recipient": "王经理", "purpose": "申请项目延期", "tone": "正式"},
+    {"recipient": "小李", "purpose": "邀请参加周末团建", "tone": "友好"},
+    {"recipient": "客户", "purpose": "产品功能更新通知", "tone": "简洁"},
+]
+
+for case in test_cases:
+    messages = email_template.invoke(case)
+    response = model.invoke(messages, temperature=0.7, max_tokens=200)
+    print(f"\n{'='*40}")
+    print(f"收件人: {case['recipient']} | 语气: {case['tone']}")
+    print(f"{response.content.strip()}")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- 部分填充 partial()</h3>
+
+<p>用 <code class="language-python">.partial()</code> 方法先固定某些变量，剩下的变量后续再填充。</p>
+
+<pre><code class="language-python">from langchain_core.prompts import ChatPromptTemplate
+
+template = ChatPromptTemplate.from_messages([
+    ("system", "你是一个{role}，回答语言：{language}"),
+    ("human", "{question}"),
+])
+
+# TODO 1：用 .partial() 固定 role="数学老师", language="中文"
+# math_template = template.partial(...)
+
+# TODO 2：用 .partial() 固定 role="英文翻译官", language="英文"
+# english_template = template.partial(...)
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">math_template = template.partial(role="数学老师", language="中文")
+english_template = template.partial(role="英文翻译官", language="英文")
+
+# 使用 partial 后的模板——只需传未填充的变量
+result1 = math_template.invoke({"question": "什么是勾股定理？"})
+result2 = english_template.invoke({"question": "知识就是力量"})
+</code></pre>
+<p><code class="language-python">.partial()</code> 的妙处：同一个基础模板可以派生多个"专用版本"，每个版本预设不同的参数。</p>
+</div>
+
+<hr />
+
+<h2>第二阶段：Few-shot 与示例选择器</h2>
+<p>掌握用示例教模型输出格式。</p>
+
+<hr />
+
+<h3>第 4 题 -- Few-shot 代码审查模板</h3>
+
+<p>构建一个 Few-shot 代码审查模板。准备 3 个示例，让模型学会统一的审查格式：</p>
+<p>输出格式：<code class="language-python">问题等级：高/中/低 | 问题描述：... | 建议修改：...</code></p>
+
+<pre><code class="language-python">from langchain_core.prompts import ChatPromptTemplate, FewShotChatMessagePromptTemplate
+
+# TODO：准备 3 个示例，构建 example_prompt 和 FewShotChatMessagePromptTemplate
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">examples = [
+    {"input": 'x = 1/0  # 可能除零',
+     "output": '问题等级：高\n问题描述：存在除零风险\n建议修改：加判断 if divisor != 0'},
+    {"input": 'f = open("file.txt")',
+     "output": '问题等级：中\n问题描述：未用 with 管理文件\n建议修改：使用 with open() as f:'},
+    {"input": "sql = f\"SELECT * FROM users WHERE id='{id}'\"",
+     "output": '问题等级：高\n问题描述：SQL 注入风险\n建议修改：使用参数化查询'},
+]
+
+example_prompt = ChatPromptTemplate.from_messages([
+    ("human", "审查以下代码：\n{input}"),
+    ("ai", "{output}"),
+])
+
+few_shot_prompt = FewShotChatMessagePromptTemplate(
+    example_prompt=example_prompt,
+    examples=examples,
+)
+
+final_prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是一个代码审查专家。严格按格式输出：问题等级/问题描述/建议修改"),
+    few_shot_prompt,
+    ("human", "审查以下代码：\n{input}"),
+])
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- Few-shot 效果对比</h3>
+
+<p>用第 4 题的模板测试效果，并和"无示例只靠 SystemMessage"做对比。测试同一段代码，观察输出格式的一致性。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+test_code = "data = response.json()  # 没有 try-except"
+
+# TODO：分别用 Few-shot 和 无示例 各调一次，对比格式
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># Few-shot 版本
+messages_fewshot = final_prompt.invoke({"input": test_code})
+response_fewshot = model.invoke(messages_fewshot, temperature=0)
+print("=== Few-shot 结果 ===")
+print(response_fewshot.content)
+
+# 无示例对照组
+plain_prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是一个代码审查专家。按格式输出：问题等级/描述/建议。"),
+    ("human", "审查以下代码：\n{input}"),
+])
+response_plain = model.invoke(plain_prompt.invoke({"input": test_code}), temperature=0)
+print("\n=== 无示例结果 ===")
+print(response_plain.content)
+</code></pre>
+<p><strong>观察要点</strong>：Few-shot 版本的输出格式通常更一致。示例是比指令更强的格式约束。</p>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- 语义选择器实践</h3>
+
+<p>用 SemanticSimilarityExampleSelector 从 8 个跨领域示例中为不同评价自动选最相关的示例。</p>
+
+<pre><code class="language-python">from langchain_core.example_selectors import SemanticSimilarityExampleSelector
+from langchain_huggingface import HuggingFaceEmbeddings
+from langchain_core.vectorstores import InMemoryVectorStore
+
+# 准备 8 个跨领域示例（餐饮、住宿、电子产品、影视、书籍、物流、服务...）
+
+# TODO：构建选择器，k=2，测试不同领域的输入看匹配结果
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">example_selector = SemanticSimilarityExampleSelector.from_examples(
+    examples,
+    embeddings=HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2"),
+    vectorstore_cls=InMemoryVectorStore,
+    k=2,
+)
+
+# 测试：电子产品相关 --> 应该选中电子产品类的示例
+test_inputs = [
+    "这个手机电池不耐用，半天就没电了",
+    "昨晚住的民宿环境特别好",
+    "这本书的逻辑不清晰，案例太少",
+]
+
+for test in test_inputs:
+    selected = example_selector.select_examples({"input": test})
+    print(f"\n输入: {test}")
+    print(f"  选中的示例:")
+    for s in selected:
+        print(f"    [{s['output']}] <- {s['input']}")
+</code></pre>
+<p><strong>关键观察</strong>：电子产品评论会匹配到电子产品领域的示例，民宿评论匹配到住宿类。语义选择不是关键词匹配，而是向量相似度。</p>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合应用</h2>
+
+<hr />
+
+<h3>第 7 题 -- 带历史的翻译助手</h3>
+
+<p>用 MessagesPlaceholder 和 ChatPromptTemplate 构建一个带上下文记忆的翻译助手。</p>
+<p>命令：<code class="language-python">/history</code> 查看历史、<code class="language-python">/clear</code> 清空历史、<code class="language-python">Q</code> 退出。</p>
+
+<pre><code class="language-python">from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
+from langchain_core.messages import HumanMessage, AIMessage
+# ... 省略模型初始化
+
+# TODO：构建带 history 占位符的模板，实现交互式循环
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">translation_template = ChatPromptTemplate.from_messages([
+    ("system", "你是一个翻译助手。默认翻译成英文。"),
+    MessagesPlaceholder("history"),
+    ("human", "{input}"),
+])
+
+conversation_history = []
+
+while True:
+    user_input = input("\n输入要翻译的内容: ")
+
+    if user_input.upper() == "Q":
+        break
+    elif user_input == "/history":
+        print(f"  当前历史: {len(conversation_history) // 2} 轮")
+        continue
+    elif user_input == "/clear":
+        conversation_history.clear()
+        continue
+
+    messages = translation_template.invoke({
+        "history": conversation_history,
+        "input": user_input
+    })
+    response = model.invoke(messages, temperature=0)
+    print(f"翻译: {response.content.strip()}")
+
+    conversation_history.append(HumanMessage(user_input))
+    conversation_history.append(AIMessage(response.content))
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 多功能 Prompt 工作台</h3>
+
+<p>综合本章所有知识，构建一个"Prompt 工作台"程序。</p>
+
+<table>
+<thead>
+<tr><th>命令</th><th>说明</th><th>知识点</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">/tpl &lt;name&gt;</code></td><td>切换到指定模板（translate/email/review）</td><td>ChatPromptTemplate</td></tr>
+<tr><td><code class="language-python">/vars k=v,k2=v2</code></td><td>设置模板变量</td><td>invoke 填充</td></tr>
+<tr><td><code class="language-python">/run</code></td><td>用当前模板+变量执行</td><td>综合</td></tr>
+<tr><td><code class="language-python">/fewshot on/off</code></td><td>开启/关闭 Few-shot 模式</td><td>FewShotChatMessagePromptTemplate</td></tr>
+<tr><td><code class="language-python">/history</code></td><td>查看对话历史</td><td>MessagesPlaceholder</td></tr>
+<tr><td><code class="language-python">/clear</code></td><td>清空历史</td><td>列表管理</td></tr>
+<tr><td><code class="language-python">/status</code></td><td>查看当前设置</td><td>综合</td></tr>
+</tbody>
+</table>
+
+<p><strong>验收标准</strong>：</p>
+<ul>
+<li><code class="language-python">/tpl email</code> 切换到邮件模板，<code class="language-python">/vars recipient=王经理,purpose=延期申请,tone=正式</code> 设置变量，<code class="language-python">/run</code> 生成邮件</li>
+<li>对话历史在多个 <code class="language-python">/run</code> 之间保持</li>
+<li><code class="language-python">/clear</code> 后历史清空，模型不再记得之前的对话</li>
+</ul>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># 预定义 3 个模板
+templates = {
+    "translate": ChatPromptTemplate.from_messages([
+        ("system", "你是一个翻译助手，把内容翻译成英文。"),
+        MessagesPlaceholder("history"),
+        ("human", "{input}"),
+    ]),
+    "email": ChatPromptTemplate.from_messages([
+        ("system", "你是商务邮件撰写助手，语气为{tone}。"),
+        MessagesPlaceholder("history"),
+        ("human", "收件人{recipient}，内容：{input}"),
+    ]),
+    "review": ChatPromptTemplate.from_messages([
+        ("system", "你是代码审查专家。"),
+        MessagesPlaceholder("history"),
+        ("human", "审查以下代码：\n{input}"),
+    ]),
+}
+
+current_template_name = "translate"
+current_vars = {}
+conversation_history = []
+
+# 主循环处理 /tpl、/vars、/run、/fewshot、/history、/clear、/status 命令
+# 每次 /run 时：填充 history 变量 -> invoke 模板 -> invoke 模型 -> 追加历史
+</code></pre>
+<p><strong>核心设计思路</strong>：这是一个"模板选择器 + 变量编辑器 + 执行器"的三合一工具。关键在于每次 <code class="language-python">/run</code> 时把 <code class="language-python">conversation_history</code> 作为 <code class="language-python">"history"</code> 变量传给模板。</p>
+</div>
+
+<hr />
+
+<h2>总结：第三章核心口诀</h2>
+
+<pre><code>模板分离代码与提示，variable 替换不硬拼
+Few-shot 用示例教格式，三五个就有效果
+示例多了用选择器，语义相似自动挑
+历史占位 MessagesPlaceholder，多轮对话靠它撑
+</code></pre>
+
+<p><strong>最常见的两种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：模板变量名不匹配
+template = ChatPromptTemplate.from_messages([("human", "{name}你好")])
+template.invoke({"user_name": "张三"})  # KeyError! 模板要的是 {name}
+
+# 错误2：MessagesPlaceholder 名字不匹配
+template = ChatPromptTemplate.from_messages([
+    MessagesPlaceholder("chat_history"),  # 占位符叫 "chat_history"
+    ("human", "{input}")
+])
+template.invoke({
+    "history": [...],  # 但传的是 "history" -- 不匹配！
+    "input": "hello"
+})
+</code></pre>
+
+</body>
+</html>

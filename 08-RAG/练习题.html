@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第8章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第8章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固本章核心概念——<strong>RAG 管道、LCEL 写法、历史感知检索器、高级检索器</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：基础概念</h2>
+<p>确保对 RAG 的核心概念没有盲区。</p>
+
+<hr />
+
+<h3>第 1 题 -- RAG 数据流</h3>
+
+<p>在下面的 RAG 管道中，标注每一步的输入和输出类型。</p>
+
+<pre><code class="language-python"># 用户提问 (str)
+#     |
+#     v
+# retriever.invoke()  输入类型：____  输出类型：____
+#     |
+#     v
+# format_docs()       输入类型：____  输出类型：____
+#     |
+#     v
+# prompt.format()     输入类型：____  输出类型：____
+#     |
+#     v
+# model.invoke()      输入类型：____  输出类型：____
+#     |
+#     v
+# StrOutputParser()   输入类型：____  输出类型：____
+#     |
+#     v
+# 最终答案 (str)
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>步骤</th><th>输入类型</th><th>输出类型</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">retriever.invoke()</code></td><td><code class="language-python">str</code></td><td><code class="language-python">List[Document]</code></td></tr>
+<tr><td><code class="language-python">format_docs()</code></td><td><code class="language-python">List[Document]</code></td><td><code class="language-python">str</code></td></tr>
+<tr><td><code class="language-python">prompt.format()</code></td><td><code class="language-python">Dict[str, str]</code></td><td><code class="language-python">ChatPromptValue</code></td></tr>
+<tr><td><code class="language-python">model.invoke()</code></td><td><code class="language-python">ChatPromptValue</code></td><td><code class="language-python">AIMessage</code></td></tr>
+<tr><td><code class="language-python">StrOutputParser()</code></td><td><code class="language-python">AIMessage</code></td><td><code class="language-python">str</code></td></tr>
+</tbody>
+</table>
+<p><strong>关键认知</strong>：RAG 管道本质上是"类型转换管道"——每一步把一种类型转换成另一种类型，直到最终产出字符串答案。</p>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- RAG vs 直接 LLM</h3>
+
+<p>模型直接回答 vs RAG 回答某个具体问题，各有什么特点？</p>
+
+<pre><code class="language-python"># 场景：用户问一个需要特定知识才能回答的问题
+# 例如："我们公司的年假政策是什么"
+
+# 方式 A：直接问 LLM（无 RAG）
+# 方式 B：RAG（知识库中有相关文档）
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>维度</th><th>直接 LLM</th><th>RAG</th></tr></thead>
+<tbody>
+<tr><td>知识来源</td><td>训练数据（可能有截止日期）</td><td>外部知识库（可实时更新）</td></tr>
+<tr><td>回答准确性</td><td>可能编造（幻觉）</td><td>基于文档，可溯源</td></tr>
+<tr><td>适用问题</td><td>通用知识、常识</td><td>私有/专业/时效性知识</td></tr>
+<tr><td>更新成本</td><td>需重新训练</td><td>更新文档即可</td></tr>
+</tbody>
+</table>
+<p><strong>必须用 RAG 的场景</strong>：问题涉及的数据不在模型训练集中（如企业内部文档、最新资讯、专业知识库）。</p>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- 工厂函数 vs LCEL 原语</h3>
+
+<p><code class="language-python">create_retrieval_chain</code> 和 LCEL 原语写法各有什么优缺点？</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>维度</th><th>工厂函数</th><th>LCEL 原语</th></tr></thead>
+<tbody>
+<tr><td>代码量</td><td>少，简洁</td><td>多，显式</td></tr>
+<tr><td>输出格式</td><td><code class="language-python">{"answer": ..., "context": [...]}</code></td><td>取决于自定义，通常只是字符串</td></tr>
+<tr><td>灵活性</td><td>低，隐藏了内部细节</td><td>高，每一步都可自定义</td></tr>
+<tr><td>调试</td><td>较难（黑盒）</td><td>容易（透明管道）</td></tr>
+<tr><td>学习曲线</td><td>低</td><td>中</td></tr>
+</tbody>
+</table>
+<p><strong>选择策略</strong>：原型阶段用工厂函数快速搭建；需要精细控制（如自定义检索逻辑、多步处理）时用 LCEL 原语。</p>
+</div>
+
+<hr />
+
+<h2>第二阶段：动手实践</h2>
+<p>通过实验深入理解 RAG 的各种模式。</p>
+
+<hr />
+
+<h3>第 4 题 -- 补全 RAG 管道</h3>
+
+<p>补全下面的代码，实现一个最小的 RAG 管道。</p>
+
+<pre><code class="language-python">from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.vectorstores import Chroma
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from langchain.chat_models import init_chat_model
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnablePassthrough
+from langchain_core.output_parsers import StrOutputParser
+from dotenv import load_dotenv
+
+load_dotenv()
+
+knowledge = 'Python is for data science. JavaScript is for web frontend. Go is for microservices.'
+
+splitter = RecursiveCharacterTextSplitter(chunk_size=150, chunk_overlap=30)
+chunks = splitter.split_text(knowledge)
+
+embedding = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+vectorstore = Chroma.from_texts(texts=chunks, embedding=embedding)
+retriever = vectorstore.as_retriever(search_kwargs={"k": 2})
+
+template = "Based on:\n\n{context}\n\nQuestion: {question}\nAnswer:"
+prompt = ChatPromptTemplate.from_template(template)
+
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# TODO: 补全 format_docs 和 rag_chain
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">def format_docs(docs):
+    return "\n\n".join([doc.page_content for doc in docs])
+
+rag_chain = (
+    {"context": retriever | format_docs, "question": RunnablePassthrough()}
+    | prompt
+    | model
+    | StrOutputParser()
+)
+
+q = "Which language is for web development?"
+answer = rag_chain.invoke(q)
+print(f"Q: {q}")
+print(f"A: {answer}")
+</code></pre>
+<p><strong>核心要素</strong>：<code class="language-python">format_docs</code> 把 Document 列表转为纯文本；<code class="language-python">{...}</code> 构造 parallel 输入（context 和 question 分别来自不同来源）；<code class="language-python">|</code> 串联各步骤。</p>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- 历史感知检索器的改写逻辑</h3>
+
+<p>预测历史感知检索器会如何改写追问。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>对话场景 1：</strong></p>
+<p>输入："Python 是谁发明的？" -> "那它主要用在哪些领域？"</p>
+<p>改写为："Python 主要用在哪些领域？"（用具体的"Python"替换模糊的"它"）</p>
+
+<p><strong>对话场景 2：</strong></p>
+<p>输入："介绍一下 Go 语言" -> "第一个呢？"</p>
+<p>改写为："请介绍一下 Go 语言相关的信息"（"第一个"从上下文中推断为"Go 语言"）</p>
+
+<p><strong>核心原理</strong>：<code class="language-python">create_history_aware_retriever</code> 让 LLM 先把模糊追问改写成完整独立的查询，再交给检索器。没有这一步，"那第二个呢？"只能用关键词"第二个"去查——显然查不到任何有意义的结果。</p>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- 对比不同检索器</h3>
+
+<p>用同一份知识库，对比 MultiQueryRetriever 和 ContextualCompressionRetriever 的效果。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>MultiQueryRetriever 的效果：</strong></p>
+<p>会把 "programming languages" 自动生成多个变体，如：</p>
+<ul>
+<li>"what are programming languages"</li>
+<li>"types of programming languages"</li>
+<li>"programming language examples"</li>
+</ul>
+<p>然后分别检索、合并结果并去重，覆盖不同角度。</p>
+
+<p><strong>ContextualCompressionRetriever 的效果：</strong></p>
+<p>先正常检索，然后用 LLM 判断检索结果中哪些句子真正与查询相关，只保留相关部分。返回的内容长度更短、噪音更少。</p>
+
+<p><strong>使用建议：</strong></p>
+<ul>
+<li>查询表述不确定时用 MultiQueryRetriever</li>
+<li>文档很长、噪声多时用 ContextualCompressionRetriever</li>
+<li>两者可以组合使用（先用 MultiQuery 扩大覆盖，再用 Compression 压缩）</li>
+</ul>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合应用</h2>
+<p>模拟真实 RAG 开发场景。</p>
+
+<hr />
+
+<h3>第 7 题 -- 设计一个企业客服 RAG 系统</h3>
+
+<p>假设你要为某公司搭建一个客服 RAG 系统，回答以下设计问题。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>问题 1：分割策略</strong></p>
+<table>
+<thead><tr><th>数据源</th><th>分割器</th><th>chunk_size</th><th>理由</th></tr></thead>
+<tbody>
+<tr><td>产品手册 Markdown</td><td>MarkdownHeaderTextSplitter</td><td>500-800</td><td>按标题层级切分，方便按产品章节检索</td></tr>
+<tr><td>FAQ CSV</td><td>一般不分割</td><td>N/A</td><td>每条 FAQ 本身是完整语义单元，CSVLoader 按行加载即可</td></tr>
+<tr><td>退货政策 PDF</td><td>RecursiveCharacterTextSplitter</td><td>800-1200</td><td>条款间相互引用，需要较大 chunk 保留完整逻辑</td></tr>
+</tbody>
+</table>
+
+<p><strong>问题 2：追问支持</strong></p>
+<p>需要 <code class="language-python">create_history_aware_retriever</code>——把"那运费呢？"改写为"退货的运费政策是什么"再进行检索。</p>
+
+<p><strong>问题 3：按产品类别过滤</strong></p>
+<p>在写入向量库时给每条数据带上 metadata：<code class="language-python">{"category": "电子产品"}</code>。检索时用元数据过滤：<code class="language-python">retriever.invoke(query, filter={"category": "电子产品"})</code>。</p>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 完整 RAG CLI 应用</h3>
+
+<p>综合本章所有知识点，写一个完整的 RAG 命令行应用，支持 /add、/ask、/source、/stats 命令。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnablePassthrough
+from langchain_core.output_parsers import StrOutputParser
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.vectorstores import Chroma
+from langchain_community.embeddings import HuggingFaceEmbeddings
+from dotenv import load_dotenv
+
+load_dotenv()
+
+embedding = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+vectorstore = Chroma(
+    embedding_function=embedding,
+    collection_name="cli_rag",
+    persist_directory="./cli_rag_db",
+)
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+template = "Based on:\n\n{context}\n\nQuestion: {question}\nAnswer:"
+prompt = ChatPromptTemplate.from_template(template)
+
+last_context = []
+
+def format_docs(docs):
+    return "\n\n".join([doc.page_content for doc in docs])
+
+print("=" * 50)
+print("RAG CLI Assistant")
+print("=" * 50)
+print("Commands: /add <text> | /ask <question> | /source | /stats | Q")
+
+while True:
+    user_input = input("\n> ").strip()
+    if not user_input:
+        continue
+
+    if user_input.upper() == "Q":
+        print("Goodbye!")
+        break
+
+    elif user_input.startswith("/add "):
+        text = user_input[5:]
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size=200, chunk_overlap=40
+        )
+        chunks = splitter.split_text(text)
+        vectorstore.add_texts(texts=chunks)
+        print(f"Added {len(chunks)} chunks")
+
+    elif user_input.startswith("/ask "):
+        question = user_input[5:]
+        retriever = vectorstore.as_retriever(search_kwargs={"k": 3})
+        rag_chain = (
+            {"context": retriever | format_docs,
+             "question": RunnablePassthrough()}
+            | prompt | model | StrOutputParser()
+        )
+        answer = rag_chain.invoke(question)
+        print(f"\nQ: {question}")
+        print(f"A: {answer}")
+
+        last_context.clear()
+        last_context.extend(retriever.invoke(question))
+
+    elif user_input == "/source":
+        if not last_context:
+            print("No sources yet. Use /ask first.")
+        else:
+            print("\nSources:")
+            for i, doc in enumerate(last_context):
+                print(f"  [{i+1}] {doc.page_content[:100]}...")
+
+    elif user_input == "/stats":
+        count = vectorstore._collection.count()
+        print(f"Chunks in knowledge base: {count}")
+
+    else:
+        print("Unknown command. Available: /add /ask /source /stats /Q")
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第八章核心口诀</h2>
+
+<pre><code>RAG 核心公式：检索文档 + 拼入 Prompt + LLM 回答
+LCEL 写管道：context 查文档，question 传问题，| 串联每一步
+工厂函数快：stuff_chain 处理文档，retrieval_chain 串联检索
+追问要历史：create_history_aware_retriever 改写查询再检索
+高级检索器：多查询融合、上下文压缩、元数据筛选各有用武之地
+废弃要记住：RetrievalQA 已淘汰，永远用 LCEL 或工厂函数
+</code></pre>
+
+<p><strong>最常见的两种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：用已被废弃的 RetrievalQA
+qa = RetrievalQA.from_chain_type(llm=model, retriever=retriever)  # 废弃！
+# 正确：用 LCEL 或 create_retrieval_chain
+
+# 错误2：追问场景忘记加聊天历史
+result = rag_chain.invoke({"input": "那第二个呢？"})  # 缺少 chat_history！
+# 正确：
+result = rag_chain.invoke({"input": "那第二个呢？", "chat_history": history})
+</code></pre>
+
+</body>
+</html>

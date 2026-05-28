@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain LCEL（LangChain 表达式语言）</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain LCEL（LangChain 表达式语言）</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。这是全书最重要的一章——LCEL 是 LangChain 的核心设计模式，用 <code class="language-python">|</code> 管道语法将 prompt、model、parser 串联成链。后续所有章节的代码都基于 LCEL。本章不讲 LLMChain、SimpleSequentialChain 等旧 API——那些已在 1.0 中废弃。</p>
+</blockquote>
+
+<hr />
+
+<h2>一、为什么需要 LCEL</h2>
+
+<h3>1.1 从"手写数据流"到"管道声明"</h3>
+
+<p>看一个典型的 LLM 调用流程：</p>
+
+<pre><code class="language-python"># 不用 LCEL：手动传递数据
+prompt = template.invoke({"topic": "Python"})       # 步骤 1：构建消息
+response = model.invoke(prompt)                      # 步骤 2：调模型
+text = response.content                              # 步骤 3：取文本
+cleaned_text = text.strip().upper()                   # 步骤 4：后处理
+</code></pre>
+
+<p>每一步都要显式传递变量，代码"竖着写"——越长越难维护。LCEL 的做法：</p>
+
+<pre><code class="language-python"># 用 LCEL：声明管道
+chain = template | model | (lambda x: x.content.strip().upper())
+result = chain.invoke({"topic": "Python"})
+</code></pre>
+
+<table>
+<thead>
+<tr><th>手写数据流的问题</th><th>LCEL 的解决方案</th></tr>
+</thead>
+<tbody>
+<tr><td>每一步需要中间变量</td><td>管道自动传递，不需要命名</td></tr>
+<tr><td>增删步骤要改大量代码</td><td>在 <code class="language-python">|</code> 中间增删即可</td></tr>
+<tr><td>无法自动并行</td><td><code class="language-python">RunnableParallel</code> 声明即可</td></tr>
+<tr><td>无法自动重试</td><td><code class="language-python">.with_retry()</code> 链式调用</td></tr>
+<tr><td>不支持流式</td><td><code class="language-python">.stream()</code> 一行启用</td></tr>
+<tr><td>不支持批量</td><td><code class="language-python">.batch()</code> 一行启用</td></tr>
+</tbody>
+</table>
+
+<p><strong>一句话</strong>：LCEL 让你<strong>声明数据流</strong>而不是<strong>编写数据传递代码</strong>。</p>
+
+<h3>1.2 LCEL 的核心接口</h3>
+
+<table>
+<thead>
+<tr><th>方法</th><th>签名</th><th>用途</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">.invoke(input)</code></td><td>(dict) -> dict/str</td><td>单次调用，等结果</td></tr>
+<tr><td><code class="language-python">.batch(inputs)</code></td><td>(list[dict]) -> list</td><td>批量调用，一次传入多个</td></tr>
+<tr><td><code class="language-python">.stream(input)</code></td><td>(dict) -> Iterator</td><td>流式返回，逐个 token 输出</td></tr>
+<tr><td><code class="language-python">.ainvoke(input)</code></td><td>async</td><td>异步调用</td></tr>
+<tr><td><code class="language-python">.abatch(inputs)</code></td><td>async</td><td>异步批量</td></tr>
+<tr><td><code class="language-python">.astream(input)</code></td><td>async</td><td>异步流式</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>二、核心抽象：Runnable 族</h2>
+
+<h3>2.1 关键类</h3>
+
+<p><strong>位置</strong>：<code class="language-python">langchain_core.runnables</code></p>
+
+<table>
+<thead>
+<tr><th>类</th><th>作用</th><th>典型用法</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">RunnablePassthrough</code></td><td>透传数据（不做任何处理）</td><td><code class="language-python">RunnablePassthrough()</code></td></tr>
+<tr><td><code class="language-python">RunnableParallel</code></td><td>真正并发执行多个分支</td><td><code class="language-python">{"a": branch1, "b": branch2}</code></td></tr>
+<tr><td><code class="language-python">RunnableLambda</code></td><td>包装普通 Python 函数</td><td><code class="language-python">RunnableLambda(lambda x: x.upper())</code></td></tr>
+<tr><td><code class="language-python">RunnableBranch</code></td><td>条件分支（if/elif/else）</td><td><code class="language-python">RunnableBranch((cond, handler), default)</code></td></tr>
+<tr><td><code class="language-python">RunnableSequence</code></td><td>顺序链（<code class="language-python">|</code> 操作符的结果）</td><td>自动由 <code class="language-python">|</code> 创建</td></tr>
+</tbody>
+</table>
+
+<h3>2.2 废弃警告（重要！）</h3>
+
+<table>
+<thead>
+<tr><th>旧 API</th><th>替代方案</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">LLMChain</code></td><td><code class="language-python">prompt | model | parser</code></td></tr>
+<tr><td><code class="language-python">SimpleSequentialChain</code></td><td><code class="language-python">chain1 | chain2 | chain3</code></td></tr>
+<tr><td><code class="language-python">SequentialChain</code></td><td><code class="language-python">RunnableParallel</code> + <code class="language-python">|</code></td></tr>
+<tr><td><code class="language-python">RouterChain</code></td><td><code class="language-python">RunnableBranch</code></td></tr>
+<tr><td><code class="language-python">TransformChain</code></td><td><code class="language-python">RunnableLambda</code></td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<h2>三、动手实验</h2>
+
+<h3>3.1 实验 1：第一个管道 -- prompt | model | parser</h3>
+
+<p><strong>目标</strong>：用 <code class="language-python">|</code> 把三个组件串联起来，构建第一条链。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.output_parsers import StrOutputParser
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是一个翻译助手，把内容翻译成{target_language}。"),
+    ("human", "{text}"),
+])
+
+chain = prompt | model | StrOutputParser()
+
+print("=" * 50)
+print("实验 1：第一个 LCEL 管道")
+print("=" * 50)
+
+test_cases = [
+    {"target_language": "英文", "text": "人工智能正在改变世界。"},
+    {"target_language": "日文", "text": "今天天气真好。"},
+]
+
+for case in test_cases:
+    result = chain.invoke(case)
+    print(f"[{case['target_language']}] {case['text']}")
+    print(f"  -> {result}\n")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">prompt | model | StrOutputParser()</code> 定义了一条数据流</li>
+<li><code class="language-python">chain.invoke(case)</code> 一次调用完成全部三步骤</li>
+<li><code class="language-python">StrOutputParser()</code> 自动取出 <code class="language-python">response.content</code></li>
+<li>管道中间的组件可以随时增删——在 <code class="language-python">|</code> 中插入即可</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 1</h3>
+
+<p><strong>任务</strong>：构建一条"邮件润色链"。用 ChatPromptTemplate 做 prompt，StrOutputParser 做输出解析。管道接受 <code class="language-python">{tone}</code> 和 <code class="language-python">{draft}</code> 两个变量，输出润色后的邮件。对比用 LCEL 和不用 LCEL 的代码量差异。</p>
+
+<hr />
+
+<h3>3.2 实验 2：RunnableParallel -- 并行处理</h3>
+
+<p><strong>目标</strong>：用 <code class="language-python">RunnableParallel</code> 同时做翻译和摘要，两条分支真正并发执行。</p>
+
+<pre><code class="language-python">from langchain_core.runnables import RunnableParallel
+# ...
+
+translate_chain = (
+    ChatPromptTemplate.from_messages([
+        ("system", "把以下内容翻译成英文，只输出翻译结果。"),
+        ("human", "{text}"),
+    ])
+    | model | StrOutputParser()
+)
+
+summary_chain = (
+    ChatPromptTemplate.from_messages([
+        ("system", "用一句话概括以下内容的要点，不超过30字。"),
+        ("human", "{text}"),
+    ])
+    | model | StrOutputParser()
+)
+
+parallel_chain = RunnableParallel(
+    translation=translate_chain,
+    summary=summary_chain,
+)
+
+result = parallel_chain.invoke({"text": "..."})
+print(f"翻译: {result['translation']}")
+print(f"摘要: {result['summary']}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">result</code> 是一个 dict，key 对应分支名称</li>
+<li>两个分支<strong>真正并发</strong>执行，总耗时约等于较慢的分支</li>
+<li>如果两个分支之间没有依赖关系，用 <code class="language-python">RunnableParallel</code> 可显著提升性能</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 2</h3>
+
+<p><strong>任务</strong>：用 <code class="language-python">RunnableParallel</code> 构建一个"文章分析器"，输入一段文本，三个分支并行输出：<code class="language-python">sentiment</code>（情感分析）、<code class="language-python">keywords</code>（3 个关键词）、<code class="language-python">length</code>（字数统计）。提示：第三个用 <code class="language-python">RunnableLambda(lambda x: len(x["text"]))</code></p>
+
+<hr />
+
+<h3>3.3 实验 3：RunnableBranch -- 条件分支</h3>
+
+<p><strong>目标</strong>：根据输入语言，自动路由到不同的翻译方向。</p>
+
+<pre><code class="language-python">from langchain_core.runnables import RunnableBranch
+
+# 定义判断函数
+def is_chinese(text):
+    return any('一' <= c <= '鿿' for c in text)
+
+def is_english(text):
+    return all(ord(c) < 128 for c in text if c.isalpha())
+
+# 构建条件分支
+branch_chain = RunnableBranch(
+    (lambda x: is_chinese(x["text"]), chinese_to_english),
+    (lambda x: is_english(x["text"]), english_to_chinese),
+    default_translate,  # 兜底
+)
+
+# 测试中文、英文、日文输入，观察路由结果
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>语法：<code class="language-python">RunnableBranch((条件1, 处理1), (条件2, 处理2), 默认处理)</code></li>
+<li>条件函数接收完整输入 dict，返回 True/False</li>
+<li>第一个匹配的分支被执行，后面的不再检查</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 3</h3>
+
+<p><strong>任务</strong>：构建一个"客服分流"的条件分支链。退款/退货关键词 -> 退款链，投诉/差评 -> 投诉链，其他 -> 常规链。</p>
+
+<hr />
+
+<h3>3.4 实验 4：RunnableLambda 插桩调试</h3>
+
+<p><strong>目标</strong>：用 <code class="language-python">RunnableLambda</code> 在管道中间插入 <code class="language-python">print()</code> 语句。</p>
+
+<pre><code class="language-python">from langchain_core.runnables import RunnableLambda
+
+def log_step(step_name):
+    def _log(data):
+        print(f"\n  [{step_name}] 类型: {type(data).__name__}")
+        if isinstance(data, dict):
+            for k, v in data.items():
+                print(f"  [{step_name}] {k}: {str(v)[:50]}")
+        else:
+            print(f"  [{step_name}] {str(data)[:80]}")
+        return data  # 关键：返回原数据
+    return _log
+
+chain = (
+    ChatPromptTemplate.from_messages([...])
+    | RunnableLambda(log_step("1.prompt输出"))
+    | model
+    | RunnableLambda(log_step("2.model输出"))
+    | StrOutputParser()
+    | RunnableLambda(log_step("3.parser输出"))
+)
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>插桩点 1 显示 <code class="language-python">ChatPromptValue</code>——模板填充后的消息对象</li>
+<li>插桩点 2 显示 <code class="language-python">AIMessage</code>——模型返回的完整对象</li>
+<li>插桩点 3 显示 <code class="language-python">str</code>——解析后的纯文本</li>
+<li><code class="language-python">RunnableLambda</code> 的核心规则：<strong>接收输入，返回输出</strong></li>
+</ol>
+
+<hr />
+
+<h3>动手练习 4</h3>
+
+<p><strong>任务</strong>：在翻译管道中插入一个插桩点，打印 model 返回的 <code class="language-python">usage_metadata</code>（token 用量）。</p>
+
+<hr />
+
+<h3>3.5 实验 5：重试与容错</h3>
+
+<p><strong>目标</strong>：掌握 <code class="language-python">.with_retry()</code>、<code class="language-python">.batch()</code>、<code class="language-python">.stream()</code>、<code class="language-python">RunnablePassthrough</code>。</p>
+
+<pre><code class="language-python">from langchain_core.runnables import RunnablePassthrough
+
+chain = (
+    ChatPromptTemplate.from_template("用一句话介绍{name}。")
+    | model | StrOutputParser()
+)
+
+# 加重试
+robust_chain = chain.with_retry(
+    stop_after_attempt=3,
+    wait_exponential_multiplier=1,
+)
+
+# 批量调用
+results = robust_chain.batch([
+    {"name": "Python"},
+    {"name": "JavaScript"},
+    {"name": "Rust"},
+])
+
+# 流式输出
+for chunk in chain.stream({"name": "Docker"}):
+    print(chunk, end="", flush=True)
+
+# 透传
+pass_chain = {"name": RunnablePassthrough()} | chain
+result = pass_chain.invoke("Kubernetes")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">.batch()</code> 批量处理——传入 list，返回 list</li>
+<li><code class="language-python">.stream()</code> 逐 token 输出——适合实时反馈场景</li>
+<li><code class="language-python">RunnablePassthrough()</code> 透传——在 <code class="language-python">{"name": RunnablePassthrough()}</code> 中把输入赋给 name</li>
+<li><code class="language-python">.with_retry()</code> 声明式重试——不需要 try/except</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 5</h3>
+
+<p><strong>任务</strong>：构建一条"多轮翻译链"，综合运用本章所有知识：</p>
+<ol>
+<li>用 <code class="language-python">RunnableParallel</code> 设计两个分支（英文翻译 + 日文翻译）</li>
+<li>用 <code class="language-python">RunnableLambda</code> 插桩打印 token 用量</li>
+<li>用 <code class="language-python">.with_retry(stop_after_attempt=2)</code> 加重试</li>
+<li>用 <code class="language-python">.batch()</code> 批量处理 3 段文本</li>
+</ol>
+
+<hr />
+
+<h2>四、小结</h2>
+
+<pre><code>┌──────────────────────────────────────────────────────────────┐
+│                      LCEL 核心组件                           │
+├────────────────────┬─────────────────────────────────────────┤
+│ | 管道操作符        │ 串联组件，数据从左到右流动               │
+│ RunnableParallel   │ 真正并发，多分支同时执行                 │
+│ RunnablePassthrough│ 透传数据，管道中的"透明玻璃"             │
+│ RunnableLambda     │ 包装任意 Python 函数                     │
+│ RunnableBranch     │ 条件路由，if/elif/else                   │
+├────────────────────┼─────────────────────────────────────────┤
+│ .invoke()          │ 单次调用                                 │
+│ .batch()           │ 批量调用                                 │
+│ .stream()          │ 流式输出                                 │
+│ .with_retry()      │ 自动重试                                 │
+│ .with_fallbacks()  │ 模型回退                                 │
+│ .bind()            │ 预绑定参数                               │
+└────────────────────┴─────────────────────────────────────────┘
+</code></pre>
+
+<p><strong>核心口诀</strong>：</p>
+
+<pre><code>管道串联用竖线，数据从左流到右
+并行分支 RunnableParallel，互不依赖就并发
+条件路由 RunnableBranch，先匹配先执行
+插桩调试 RunnableLambda，打印完返回原数据
+流式批量一行换，invoke batch stream 任你选
+重试回退链上加，声明式代码不写 try/catch
+</code></pre>
+
+<hr />
+
+<h2>五、历史备注</h2>
+
+<p>以下 API 已在 LangChain 1.0 中废弃，不要再学：</p>
+
+<pre><code>LLMChain             -> prompt | model | parser
+SimpleSequentialChain -> chain1 | chain2
+SequentialChain       -> RunnableParallel + |
+RouterChain           -> RunnableBranch
+TransformChain        -> RunnableLambda
+</code></pre>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead>
+<tr><th>文件</th><th>内容</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-04-LCEL.md</code></td><td>本教程</td></tr>
+<tr><td><code class="language-python">LangChain-04-LCEL.html</code></td><td>飞书可复制版本</td></tr>
+<tr><td><code class="language-python">练习题.ipynb</code></td><td>本章练习题（Jupyter Notebook）</td></tr>
+<tr><td><code class="language-python">练习题.html</code></td><td>练习题飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>下一步</strong>：第5章《记忆系统》将深入对话历史管理——用 LCEL 构建带记忆的对话链。LCEL 是工具，记忆是应用。</p>
+</blockquote>
+
+</body>
+</html>

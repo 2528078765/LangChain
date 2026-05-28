@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第10章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第10章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固本章核心概念——<strong>create_agent、消息流、多步推理、MemorySaver、流式输出</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：基础概念</h2>
+<p>确保对 create_agent 和 Agent 消息流没有盲区。</p>
+
+<hr />
+
+<h3>第 1 题 -- 创建第一个 Agent</h3>
+
+<p>用 <code class="language-python">create_agent</code> 创建一个天气助手 Agent。要求：定义一个 <code class="language-python">get_weather</code> 工具，调用 Agent 查询深圳天气，打印返回的消息数量和最后一条消息的内容。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain.agents import create_agent
+from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气信息。当用户询问天气、温度时调用此工具。"""
+    data = {"北京": "晴 25°C", "上海": "多云 28°C", "深圳": "雷阵雨 30°C"}
+    return data.get(city, f"{city}：暂无数据")
+
+agent = create_agent(
+    model=model,
+    tools=[get_weather],
+    system_prompt="你是一个天气助手。"
+)
+
+result = agent.invoke({"messages": [HumanMessage("深圳今天天气怎么样？")]})
+
+print(f"消息数量: {len(result['messages'])}")
+print(f"最后一条消息: {result['messages'][-1].content}")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- 识别 Agent 消息流</h3>
+
+<p>在 Agent 返回的消息列表中找出：所有含 tool_calls 的 AIMessage、所有 ToolMessage、最终回复消息。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain_core.messages import AIMessage, ToolMessage
+
+ais_with_tools = []
+tool_msgs = []
+final_answer = None
+
+for msg in result['messages']:
+    if isinstance(msg, AIMessage) and msg.tool_calls:
+        ais_with_tools.append(msg)
+    elif isinstance(msg, ToolMessage):
+        tool_msgs.append(msg)
+    elif isinstance(msg, AIMessage) and msg.content and not msg.tool_calls:
+        final_answer = msg.content
+
+print(f"工具调用的 AIMessage: {len(ais_with_tools)} 条")
+print(f"ToolMessage: {len(tool_msgs)} 条")
+print(f"最终回复: {final_answer}")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- 手动 vs Agent 对比</h3>
+
+<p>对比第9章手动工具调用方式和第10章 create_agent 方式，观察消息数的差异。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># 方式 B：create_agent
+agent = create_agent(model=model, tools=[get_weather])
+result = agent.invoke({"messages": [HumanMessage("北京天气怎么样？")]})
+
+print(f"create_agent 消息数: {len(result['messages'])}")
+print(f"最终回复: {result['messages'][-1].content}")
+
+# 关键区别：
+# - 手动方式：你需要自己调 tool.invoke() 和拼接 ToolMessage
+# - create_agent：自动完成循环，所有步骤记录在 messages 中
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第二阶段：动手实践</h2>
+<p>使用 Agent 解决更复杂的任务。</p>
+
+<hr />
+
+<h3>第 4 题 -- 多工具 Agent</h3>
+
+<p>创建拥有 3 个工具的 Agent（天气、计算、翻译），测试复合任务。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气。当用户问天气、温度时调用。"""
+    data = {"北京": "晴，25°C", "上海": "多云，28°C"}
+    return data.get(city, f"{city}：暂无数据")
+
+@tool(handle_tool_error=True)
+def calculate(expression: str) -> str:
+    """执行数学计算。当用户要求计算时调用。"""
+    return f"{expression} = {eval(expression)}"
+
+@tool
+def get_translation_advice(text: str, target_lang: str = "英文") -> str:
+    """翻译文本。当用户要求翻译时调用。"""
+    return f"'{text}' -> [{target_lang}] (翻译结果)"
+
+agent = create_agent(
+    model=model,
+    tools=[get_weather, calculate, get_translation_advice],
+    system_prompt="你是一个全能助手。"
+)
+
+result = agent.invoke({"messages": [HumanMessage("把'北京今天25度'翻译成英文")]})
+print(f"AI回复: {result['messages'][-1].content}")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- Agent 多步推理追踪</h3>
+
+<p>用 get_weather + calculate 追踪 Agent 解决"北京和深圳温差多少？"的完整推理过程。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">result = agent.invoke({"messages": [HumanMessage("北京和深圳温差多少度？")]})
+
+print("=" * 50)
+print("Agent 推理追踪")
+print("=" * 50)
+
+step = 0
+for msg in result['messages']:
+    if isinstance(msg, HumanMessage):
+        print(f"\n用户提问: {msg.content}")
+    elif isinstance(msg, AIMessage) and msg.tool_calls:
+        step += 1
+        print(f"\n--- 第 {step} 步：模型决定调用工具 ---")
+        for tc in msg.tool_calls:
+            print(f"  工具: {tc['name']}({tc['args']})")
+    elif isinstance(msg, ToolMessage):
+        print(f"  >>> 工具返回: {msg.content}")
+    elif isinstance(msg, AIMessage) and msg.content and not msg.tool_calls:
+        print(f"\n===== Agent 最终回复 =====")
+        print(f"{msg.content}")
+</code></pre>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- 带记忆的 Agent</h3>
+
+<p>使用 MemorySaver 创建带记忆的 Agent，测试跨轮对话记忆和会话隔离。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langgraph.checkpoint.memory import MemorySaver
+import uuid
+
+checkpointer = MemorySaver()
+agent = create_agent(
+    model=model, tools=[get_weather],
+    checkpointer=checkpointer,
+    system_prompt="你是一个天气助手。"
+)
+
+thread_1 = str(uuid.uuid4())
+config_1 = {"configurable": {"thread_id": thread_1}}
+
+# 第1轮
+r1 = agent.invoke({"messages": [HumanMessage("北京天气怎么样？")]}, config=config_1)
+print(f"第1轮: {r1['messages'][-1].content}")
+
+# 第2轮 -- 测试记忆（Agent 应该记住刚才问了北京）
+r2 = agent.invoke({"messages": [HumanMessage("换个城市呢？比如上海")]}, config=config_1)
+print(f"第2轮: {r2['messages'][-1].content}")
+
+# 独立会话（不同 thread_id）
+thread_2 = str(uuid.uuid4())
+config_2 = {"configurable": {"thread_id": thread_2}}
+r3 = agent.invoke({"messages": [HumanMessage("深圳天气怎么样？")]}, config=config_2)
+print(f"独立会话消息数: {len(r3['messages'])}")
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合调试</h2>
+
+<hr />
+
+<h3>第 7 题 -- 调试：三处错误</h3>
+
+<p>找出下面代码中三处导致 Agent 无法正常工作的错误。</p>
+
+<pre><code class="language-python"># 错误1：没有 docstring，没有类型标注
+@tool
+def get_weather(city):
+    return f"{city}：晴天"
+
+# 错误2：错误的导入路径
+from langchain.agents.agent import create_agent
+
+# 错误3：参数名拼写错误
+agent = create_agent(
+    model=model,
+    tools=[get_weather],
+    systemprompt="你是一个助手。"  # 应该是 system_prompt
+)
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>三处修正：</strong></p>
+<ol>
+<li>添加 docstring <code class="language-python">"""查询天气"""</code> 和类型标注 <code class="language-python">city: str -&gt; str</code></li>
+<li>正确导入路径：<code class="language-python">from langchain.agents import create_agent</code></li>
+<li>正确参数名：<code class="language-python">system_prompt=...</code></li>
+</ol>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 智能分析助手</h3>
+
+<p>综合本章知识，构建带记忆、交互式 CLI、推理步骤可视化的分析助手。</p>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain.agents import create_agent
+from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
+from langgraph.checkpoint.memory import MemorySaver
+from dotenv import load_dotenv
+import uuid
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气。"""
+    data = {"北京": "晴 25°C", "上海": "多云 28°C", "深圳": "雷阵雨 30°C"}
+    return data.get(city, f"{city}：暂无数据")
+
+@tool(handle_tool_error=True)
+def calculate(expression: str) -> str:
+    """执行数学计算。"""
+    return f"{expression} = {eval(expression)}"
+
+@tool
+def get_exchange_rate(from_currency: str, to_currency: str = "CNY") -> str:
+    """查询汇率。"""
+    rates = {"USD": 7.2, "EUR": 7.8, "JPY": 0.05}
+    rate = rates.get(from_currency, 1.0)
+    return f"1 {from_currency} = {rate} {to_currency}"
+
+checkpointer = MemorySaver()
+thread_id = str(uuid.uuid4())
+config = {"configurable": {"thread_id": thread_id}}
+
+agent = create_agent(
+    model=model,
+    tools=[get_weather, calculate, get_exchange_rate],
+    checkpointer=checkpointer,
+    system_prompt="你是一个智能分析助手，善于使用工具。"
+)
+
+print("=" * 50)
+print("智能分析助手 v1.0 | 命令：Q=退出 | /history=查看历史")
+print("=" * 50)
+
+while True:
+    user_input = input("\n你：")
+    if user_input.upper() == "Q":
+        break
+    if user_input == "/history":
+        state = agent.get_state(config)
+        if state and state.values and 'messages' in state.values:
+            print(f"  会话消息数: {len(state.values['messages'])}")
+        continue
+
+    result = agent.invoke(
+        {"messages": [HumanMessage(user_input)]}, config=config
+    )
+    step = 0
+    for msg in result['messages']:
+        if isinstance(msg, AIMessage) and msg.tool_calls:
+            step += 1
+            for tc in msg.tool_calls:
+                print(f"  [{step}] 调用 {tc['name']}({tc['args']})")
+        elif isinstance(msg, ToolMessage):
+            print(f"  [{step}] 结果: {str(msg.content)[:60]}")
+
+    final_msg = result['messages'][-1]
+    if hasattr(final_msg, 'content') and final_msg.content:
+        print(f"AI：{final_msg.content}")
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第十章核心口诀</h2>
+
+<pre><code>Agent 就是自动化：不再手动执行工具、拼接消息，create_agent 帮你做完
+消息流是核心：AIMessage(tool_calls) + ToolMessage 循环直到 AIMessage(content)
+记忆靠 thread_id：MemorySaver + config 让 Agent 记住跨轮对话
+推理过程可追踪：result['messages'] 包含完整的思考->行动->反思链
+</code></pre>
+
+<p><strong>最常见的三种错误</strong>：</p>
+<pre><code class="language-python"># 错误1：忘了 checkpointer -- Agent 没有记忆
+agent = create_agent(model, tools)
+
+# 错误2：直接用旧 API -- AgentExecutor 已废弃
+from langchain.agents import AgentExecutor  # 已废弃！
+
+# 错误3：漏掉 system_prompt -- Agent 可能不主动调工具
+agent = create_agent(model, tools)
+</code></pre>
+
+</body>
+</html>

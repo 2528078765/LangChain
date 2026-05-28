@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第14章 练习题</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+  .answer-section { margin: 0 0 16px; background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 1px 16px 16px; }
+  .answer-label { font-weight: 600; color: #656d76; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第14章 练习题</h1>
+
+<blockquote>
+<p>目标：巩固部署与最佳实践的核心概念——<strong>LangServe 部署、SSE 流式、缓存策略、错误处理、LangSmith、安全实践</strong>。</p>
+</blockquote>
+
+<p><strong>练习规则</strong>：每道题先自己写，再看答案。从第 1 题到第 8 题，难度逐步递增。</p>
+
+<hr />
+
+<h2>第一阶段：部署与 API</h2>
+
+<hr />
+
+<h3>第 1 题 -- LangServe 核心 API 端点匹配</h3>
+
+<pre><code class="language-python"># (1) POST /chain/invoke   — A. 同步非流式调用
+# (2) POST /chain/stream   — B. 流式 SSE 事件流
+# (3) POST /chain/batch    — C. 批量调用
+# (4) GET  /chain/playground/ — D. 交互式 Web 调试页
+</code></pre>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p>(1)=A, (2)=B, (3)=C, (4)=D</p>
+</div>
+
+<hr />
+
+<h3>第 2 题 -- SSE 流式响应三要素</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p><strong>三要素：</strong></p>
+<ol>
+<li>异步生成器: <code class="language-python">async def event_generator()</code></li>
+<li><code class="language-python">model.astream()</code> -- 异步流式调用 LLM</li>
+<li><code class="language-python">StreamingResponse(gen(), media_type="text/event-stream")</code></li>
+</ol>
+<p><strong>SSE 格式</strong>：<code class="language-python">data: &lt;内容&gt;\n\n</code></p>
+<p><strong>测试命令</strong>：<code class="language-python">curl -N 'http://localhost:8000/stream?query=你好'</code></p>
+</div>
+
+<hr />
+
+<h3>第 3 题 -- add_routes 快速部署</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">chain = prompt | model
+app = FastAPI(title="情感分析服务")
+add_routes(app, chain, path="/sentiment")
+# 访问 http://localhost:8000/sentiment/playground/ 测试
+</code></pre>
+</div>
+
+<hr />
+
+<h2>第二阶段：成本与稳定性</h2>
+
+<hr />
+
+<h3>第 4 题 -- 缓存命中判断</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<p>第1次：API调用（缓存为空）</p>
+<p>第2次：缓存命中（与第1次完全相同）</p>
+<p>第3次：API调用（「你好」不等于「你好吗」）</p>
+<p>第4次：缓存命中（与第1次完全相同）</p>
+<p>缓存 key 由完整的 prompt 内容决定，任何细微变化都会导致缓存未命中。</p>
+</div>
+
+<hr />
+
+<h3>第 5 题 -- with_retry 配置</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">chain.with_retry(
+    stop_after_attempt=5,           # 最多尝试5次
+    wait_exponential_multiplier=1,  # 等待: 1s, 2s, 4s, 8s...
+)
+</code></pre>
+<p>适用场景：临时性 API 故障、网络抖动。不适用于逻辑错误。</p>
+</div>
+
+<hr />
+
+<h3>第 6 题 -- with_fallbacks 模型回退</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python">chain = primary.with_fallbacks([fb1, fb2])
+</code></pre>
+<p>执行顺序：primary --失败--> fb1 --失败--> fb2。设计建议：最后一个回退通常是静态兜底。</p>
+</div>
+
+<hr />
+
+<h2>第三阶段：综合实践</h2>
+
+<hr />
+
+<h3>第 7 题 -- 安全检查清单补全</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<table>
+<thead><tr><th>检查项</th><th>实现方式</th></tr></thead>
+<tbody>
+<tr><td>API Key 安全</td><td>.env + .gitignore，前端不暴露</td></tr>
+<tr><td>输入过滤</td><td>敏感词过滤 + 长度限制 + XSS/注入防护</td></tr>
+<tr><td>速率限制</td><td>FastAPI middleware + slowapi (如 5次/分钟)</td></tr>
+<tr><td>日志脱敏</td><td>过滤 API Key、手机号、邮箱等 PII</td></tr>
+</tbody>
+</table>
+</div>
+
+<hr />
+
+<h3>第 8 题（终极挑战） -- 生产就绪的 LLM 服务</h3>
+
+<div class="answer-section">
+<p class="answer-label">===== 参考答案 =====</p>
+<pre><code class="language-python"># 1. 缓存
+set_llm_cache(InMemoryCache())
+
+# 2. Token 统计回调
+class TokenTracker(BaseCallbackHandler):
+    def on_llm_end(self, response, **kwargs):
+        usage = response.llm_output.get("token_usage", {})
+        self.total_tokens += usage.get("total_tokens", 0)
+
+# 3. Chain + LangServe
+chain = prompt | model
+app = FastAPI(title="生产就绪 LLM 服务")
+add_routes(app, chain, path="/ask")
+
+# 4. 流式 SSE
+@app.get("/ask/stream-sse")
+async def stream_sse(query: str):
+    async def generate():
+        async for chunk in model.astream([HumanMessage(query)]):
+            if chunk.content:
+                yield f"data: {chunk.content}\n\n"
+        yield "data: [DONE]\n\n"
+    return StreamingResponse(generate(), media_type="text/event-stream")
+
+# 5. 速率限制（需 slowapi）
+# limiter = Limiter(key_func=get_remote_address)
+# @app.get("/limited")
+# @limiter.limit("5/minute")
+</code></pre>
+</div>
+
+<hr />
+
+<h2>总结：第十四章核心口诀</h2>
+
+<pre><code>部署用 LangServe: add_routes(app, chain, path) 一行搞定
+流式用 SSE: .astream() + StreamingResponse + text/event-stream
+省钱靠缓存: InMemoryCache 开发 / RedisCache 生产
+稳定靠重试: .with_retry() 处理临时故障
+兜底靠回退: .with_fallbacks() 主模型挂了切备用
+监控靠 LangSmith: 开启追踪看每次调用的 prompt、token、耗时
+安全五件事: Key管理 + 输入过滤 + 速率限制 + 日志脱敏 + Tool权限
+</code></pre>
+
+<p><strong>最常见的两种错误</strong>：</p>
+
+<pre><code class="language-python"># 错误1：修改 .env 后旧缓存依然命中
+set_llm_cache(InMemoryCache())
+resp = model.invoke([HumanMessage("你好")])  # 第一次 API 调用
+resp = model.invoke([HumanMessage("你好")])  # 缓存命中，旧回复！
+
+# 错误2：SSE media_type 写错
+StreamingResponse(gen(), media_type="application/json")   # 错
+StreamingResponse(gen(), media_type="text/event-stream")  # 正确
+</code></pre>
+
+</body>
+</html>

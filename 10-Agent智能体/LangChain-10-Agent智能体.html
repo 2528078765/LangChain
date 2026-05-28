@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 第10章：Agent 智能体</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 第10章：Agent 智能体</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。使用 DeepSeek 作为模型提供商。Agent 是 LLM 应用的终极形态——模型不再被动回答，而是主动思考、选工具、执行、反思，循环直至完成任务。</p>
+</blockquote>
+
+<hr />
+
+<h2>一、为什么需要 Agent</h2>
+
+<h3>1.1 从工具到 Agent 的飞跃</h3>
+
+<p>第9章我们学会了定义工具和 <code class="language-python">bind_tools()</code>。但每次使用工具都是一次性操作——模型返回 <code class="language-python">tool_calls</code>，你手动执行，然后手动把结果塞回去。这就像你给模型一个计算器，但每次都要你按等号。</p>
+
+<p><strong>Agent 把这个循环自动化了</strong>：</p>
+
+<pre><code>┌──────────────────────────────────────────────────────┐
+│                   Agent 循环 (ReAct)                  │
+│                                                      │
+│  [用户提问] → [模型思考] → [决定调工具A] → [执行]    │
+│       ↑                                      ↓       │
+│       └──── [模型反思] ← [收到结果] ←────────┘       │
+│                     ↓                                │
+│               [直接回答用户]                          │
+└──────────────────────────────────────────────────────┘
+</code></pre>
+
+<p>Agent 本质上是一个 <strong>while 循环</strong>：模型不断决定"下一步做什么"——是再调一个工具，还是直接回答——直到输出最终答案。</p>
+
+<h3>1.2 Agent 的核心能力</h3>
+
+<table>
+<thead><tr><th>能力</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td>自主决策</td><td>模型自己判断需要什么信息、调什么工具</td></tr>
+<tr><td>多步推理</td><td>一个任务可能拆成多步：查天气 → 计算温差 → 给建议</td></tr>
+<tr><td>错误恢复</td><td>工具调用失败后自动重试或换方案</td></tr>
+<tr><td>上下文管理</td><td>所有中间步骤（思考、工具调用、返回）都在对话历史中</td></tr>
+</tbody>
+</table>
+
+<p><strong>一句话</strong>：Tools 是 Agent 的手，Agent 是操控手的"大脑"。</p>
+
+<hr />
+
+<h2>二、核心抽象</h2>
+
+<h3>2.1 <code class="language-python">create_agent()</code> -- 现代标准创建方式</h3>
+
+<p>LangChain 1.x 统一了 Agent 的创建方式。<code class="language-python">create_agent(model, tools, ...)</code> 是所有 Agent 的标准入口。</p>
+
+<p><strong>位置</strong>：<code class="language-python">langchain.agents</code></p>
+
+<pre><code class="language-python">from langchain.agents import create_agent
+
+agent = create_agent(
+    model=model,
+    tools=[get_weather, calculate],
+    system_prompt="你是一个有用的助手，善于使用工具。",
+)
+</code></pre>
+
+<p>这是一个<strong>预配置的 LangGraph 图</strong>——内部封装了 agent_node + tool_node + 条件边。第11章我们会拆开它。</p>
+
+<h3>2.2 Agent 消息流</h3>
+
+<p>调用 <code class="language-python">agent.invoke()</code> 后，返回的消息列表中包含完整的推理链：</p>
+
+<pre><code>HumanMessage("北京和上海哪个热？")
+  → AIMessage(tool_calls=[{name: "get_weather", args: {city: "北京"}}])
+    → ToolMessage(content="北京：晴 25°C", tool_call_id="...")
+  → AIMessage(tool_calls=[{name: "get_weather", args: {city: "上海"}}])
+    → ToolMessage(content="上海：多云 28°C", tool_call_id="...")
+  → AIMessage(content="上海更热，28°C vs 北京25°C")
+</code></pre>
+
+<h3>2.3 <code class="language-python">checkpointer</code> -- 给 Agent 加记忆</h3>
+
+<p>Agent 默认无状态。传入 <code class="language-python">checkpointer=MemorySaver()</code> 后，每次调用的消息历史会自动累积。</p>
+
+<h3>2.4 <code class="language-python">agent.stream()</code> -- 流式观察</h3>
+
+<p>用 <code class="language-python">stream_mode</code> 控制输出粒度：<code class="language-python">"values"</code>（完整状态）、<code class="language-python">"messages"</code>（逐个消息）、<code class="language-python">"updates"</code>（增量）。</p>
+
+<h3>2.5 废弃警告</h3>
+
+<p>以下旧 API 已统一为 <code class="language-python">create_agent</code>：<code class="language-python">AgentExecutor</code>、<code class="language-python">create_openai_tools_agent</code>、<code class="language-python">create_react_agent</code>、旧的 <code class="language-python">AgentType</code> 枚举。</p>
+
+<hr />
+
+<h2>三、动手实验 1：第一个 Agent</h2>
+
+<p><strong>目标</strong>：用 <code class="language-python">create_agent</code> 创建最简单的 Agent，让它自动完成"查天气"任务。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain.agents import create_agent
+from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+print("=" * 50)
+print("实验 1：第一个 Agent")
+print("=" * 50)
+
+# Step 1：定义工具
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气信息。当用户询问天气、温度时调用此工具。"""
+    weather_data = {
+        "北京": "晴，25°C，微风",
+        "上海": "多云，28°C，东南风3级",
+        "深圳": "雷阵雨，30°C，西南风2级",
+        "成都": "阴，22°C，无持续风向",
+    }
+    return weather_data.get(city, f"未找到{city}的天气数据")
+
+# Step 2：创建 Agent
+agent = create_agent(
+    model=model,
+    tools=[get_weather],
+    system_prompt="你是一个天气助手。当用户询问天气时，使用 get_weather 工具获取数据。"
+)
+
+# Step 3：调用 Agent
+print("\n【测试】查询深圳天气")
+result = agent.invoke({"messages": [HumanMessage("深圳今天天气怎么样？")]})
+
+# Step 4：观察返回的消息列表
+print(f"\n返回了 {len(result['messages'])} 条消息：")
+for i, msg in enumerate(result['messages']):
+    msg_type = msg.__class__.__name__
+    content_preview = ""
+    if hasattr(msg, 'content') and msg.content:
+        content_preview = str(msg.content)[:60]
+    elif hasattr(msg, 'tool_calls') and msg.tool_calls:
+        content_preview = f"tool_calls: {[(tc['name'], tc['args']) for tc in msg.tool_calls]}"
+    print(f"  [{i}] {msg_type}: {content_preview}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">agent.invoke()</code> 返回 <code class="language-python">{"messages": [...]}</code>，包含完整过程</li>
+<li>消息列表中能找到 <code class="language-python">AIMessage(tool_calls=...)</code> 和 <code class="language-python">ToolMessage(...)</code> 对</li>
+<li>Agent 自动完成了完整循环——不再需要手动调 <code class="language-python">tool.invoke()</code></li>
+</ol>
+
+<hr />
+
+<h3>动手练习 1</h3>
+
+<p><strong>任务</strong>：给上面的 Agent 新增一个 <code class="language-python">get_time(city: str) -&gt; str</code> 工具，然后测试"北京现在几点了？"。观察 Agent 是否自动选择了正确的工具。</p>
+
+<hr />
+
+<h2>四、动手实验 2：多步推理</h2>
+
+<p><strong>目标</strong>：让 Agent 完成一个需要多次工具调用的复杂问题。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain.agents import create_agent
+from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的实时天气。返回温度和天气状况。"""
+    data = {"北京": "晴，25°C", "上海": "多云，28°C", "深圳": "雷阵雨，30°C"}
+    return data.get(city, f"{city}：暂无数据")
+
+@tool
+def calculate(expression: str) -> str:
+    """执行数学计算。参数为数学表达式如 '2+3*4'。"""
+    try:
+        return f"{expression} = {eval(expression)}"
+    except:
+        return f"无法计算：{expression}"
+
+agent = create_agent(
+    model=model,
+    tools=[get_weather, calculate],
+    system_prompt="你是一个分析助手。先查数据，再计算，最后给出结论。"
+)
+
+print("【测试】北京和上海哪个更热？温差多少？")
+result = agent.invoke({
+    "messages": [HumanMessage("北京和上海哪个更热？温差多少度？")]
+})
+
+# 打印完整推理链
+print(f"\n推理链（共 {len(result['messages'])} 条消息）：")
+for i, msg in enumerate(result['messages']):
+    msg_type = msg.__class__.__name__
+    if hasattr(msg, 'tool_calls') and msg.tool_calls:
+        print(f"  [{i}] {msg_type} -> 调用工具: {[(tc['name'], tc['args']) for tc in msg.tool_calls]}")
+    elif hasattr(msg, 'content') and msg.content:
+        print(f"  [{i}] {msg_type} -> {str(msg.content)[:80]}...")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>Agent 自动拆解任务——先查两个城市的天气，再计算温差</li>
+<li>推理链中可能出现多次工具调用对</li>
+<li>模型可能串行调用（先北京再上海），也可能尝试并行</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 2</h3>
+
+<p><strong>任务</strong>：新增 <code class="language-python">get_exchange_rate</code> 工具。测试"100美元等于多少人民币？这些人民币能买多少斤苹果（5元/斤）？"——需要汇率查询 + 计算器组合。</p>
+
+<hr />
+
+<h2>五、动手实验 3：中间步骤可视化</h2>
+
+<p><strong>目标</strong>：遍历 Agent 返回的消息列表，展示 Agent 的思考过程。</p>
+
+<pre><code class="language-python"># 接上一段代码
+question = "北京和深圳哪个更热？温差多少？"
+print(f"\n用户问题：{question}\n")
+result = agent.invoke({"messages": [HumanMessage(question)]})
+
+step = 0
+for msg in result['messages']:
+    if isinstance(msg, HumanMessage):
+        continue
+    if hasattr(msg, 'tool_calls') and msg.tool_calls:
+        step += 1
+        print(f"第{step}步：模型决定调用工具")
+        for tc in msg.tool_calls:
+            print(f"  -> {tc['name']}({tc['args']})")
+    elif msg.__class__.__name__ == 'ToolMessage':
+        print(f"  工具返回：{str(msg.content)[:60]}")
+    elif hasattr(msg, 'content') and msg.content and step > 0:
+        print(f"\n最终回复：{msg.content}")
+</code></pre>
+
+<hr />
+
+<h3>动手练习 3</h3>
+
+<p><strong>任务</strong>：改进可视化代码，加入执行计时（用 <code class="language-python">time.time()</code>）和调用计数。</p>
+
+<hr />
+
+<h2>六、动手实验 4：带记忆的 Agent</h2>
+
+<p><strong>目标</strong>：使用 <code class="language-python">MemorySaver</code> checkpointer 让 Agent 记住之前的对话。</p>
+
+<pre><code class="language-python">from langgraph.checkpoint.memory import MemorySaver
+import uuid
+
+checkpointer = MemorySaver()
+agent = create_agent(
+    model=model,
+    tools=[get_weather],
+    checkpointer=checkpointer,
+    system_prompt="你是一个天气助手，记住用户之前问过的城市。"
+)
+
+thread_id = str(uuid.uuid4())
+config = {"configurable": {"thread_id": thread_id}}
+
+# 第1轮
+result = agent.invoke(
+    {"messages": [HumanMessage("北京天气怎么样？")]},
+    config=config
+)
+print(f"AI：{result['messages'][-1].content}")
+
+# 第2轮 —— 测试记忆
+result = agent.invoke(
+    {"messages": [HumanMessage("我刚才问的是哪个城市？")]},
+    config=config
+)
+print(f"AI：{result['messages'][-1].content}")
+
+# 第3轮 —— 上下文推理
+result = agent.invoke(
+    {"messages": [HumanMessage("那上海呢？")]},
+    config=config
+)
+print(f"AI：{result['messages'][-1].content}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>第2轮 Agent 能记住"北京"——<code class="language-python">MemorySaver</code> 保存了消息历史</li>
+<li>第3轮 Agent 理解"那上海呢？"指的是天气</li>
+<li><code class="language-python">thread_id</code> 是会话标识——不同 thread_id 互不干扰</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 4</h3>
+
+<p><strong>任务</strong>：创建两个独立会话（不同 <code class="language-python">thread_id</code>），验证互不干扰。打印每个会话的消息数量。</p>
+
+<hr />
+
+<h2>七、本章核心概念回顾</h2>
+
+<pre><code>┌─────────────────────────────────────────────────────────┐
+│               create_agent 的内部结构（拆开看）           │
+│                                                         │
+│   agent_node: 调用 LLM，决定下一步（调工具 or 回答）      │
+│        ↓ (如果 AIMessage 有 tool_calls)                  │
+│   tool_node: 执行工具，返回 ToolMessage                  │
+│        ↓                                                │
+│        └→ 回到 agent_node（循环）                        │
+│        ↓ (如果 AIMessage 只有 content)                   │
+│   END: 输出最终回复                                      │
+└─────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────┐
+│                 消息流：Agent 的核心数据结构              │
+│                                                         │
+│  HumanMessage → AIMessage(tool_calls) → ToolMessage     │
+│       ↑                          ↓                      │
+│       └────── AIMessage(content) ←┘（循环直到回答）      │
+└─────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────┐
+│                  关键概念对照                            │
+│  Tools 章节 (Ch9)         Agent 章节 (Ch10)             │
+│  手动 bind_tools          create_agent 自动管理          │
+│  手动 invoke 工具          Agent 自动执行                │
+│  手动拼接 ToolMessage     Agent 自动拼接                 │
+│  一次性使用               循环推理直到结束                │
+└─────────────────────────────────────────────────────────┘
+</code></pre>
+
+<p><strong>三个核心洞察</strong>：</p>
+<ol>
+<li><strong>Agent 就是自动化的工具循环</strong>——你不再手动做"调工具 → 塞结果"的重复劳动</li>
+<li><strong>所有中间步骤都在消息列表中</strong>——这个列表是可追溯、可审计、可调试的</li>
+<li><strong><code class="language-python">create_agent</code> 是预配置的 LangGraph</strong>——第11章我们将拆开它，理解底层机制</li>
+</ol>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead><tr><th>文件</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-10-Agent智能体.md</code></td><td>本教程</td></tr>
+<tr><td><code class="language-python">LangChain-10-Agent智能体.html</code></td><td>飞书可复制版本</td></tr>
+<tr><td><code class="language-python">练习题.ipynb</code></td><td>本章练习题（Jupyter Notebook）</td></tr>
+<tr><td><code class="language-python">练习题.html</code></td><td>练习题飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>下一步</strong>：第11章《Agent 高级与 LangGraph 入门》将深入 Agent 内部——拆解 <code class="language-python">create_agent</code> 的底层实现，学会用 StateGraph 手工实现 Agent 循环，理解条件路由、多 Agent 协作和自定义工作流。</p>
+</blockquote>
+
+</body>
+</html>

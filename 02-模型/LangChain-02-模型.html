@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 模型</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 模型</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。本章深入模型的核心能力——参数调优（temperature/max_tokens/top_p）、token 计数、工具绑定（bind_tools）、结构化输出（with_structured_output）、回退与缓存。理解这些能力后，你就能精确控制模型的<strong>输出风格、成本和可靠性</strong>。</p>
+</blockquote>
+
+<hr />
+
+<h2>一、为什么需要理解模型参数</h2>
+
+<h3>1.1 模型不是"黑盒"</h3>
+
+<p>很多人第一次调 LLM 是这样的：</p>
+
+<pre><code class="language-python">response = model.invoke("写一首诗")
+print(response.content)
+</code></pre>
+
+<p>能跑，但问题层出不穷：</p>
+
+<table>
+<thead>
+<tr><th>痛点</th><th>说明</th></tr>
+</thead>
+<tbody>
+<tr><td>每次答案不一样</td><td>需要确定性的场景（如提取关键信息、分类）却得到不同结果</td></tr>
+<tr><td>回复太长/太短</td><td>不知道如何限制输出长度，浪费 token 和钱</td></tr>
+<tr><td>不知道花了多少钱</td><td>调了一整天，不知道消耗了多少 token，月底账单吓一跳</td></tr>
+<tr><td>想要结构化数据</td><td>比如 JSON、表格，但模型返回的是自由文本</td></tr>
+<tr><td>想让模型用外部工具</td><td>如计算器、搜索，但不知道如何声明工具</td></tr>
+<tr><td>单一模型不可靠</td><td>某个模型偶尔抽风，不知道怎么自动切备用模型</td></tr>
+</tbody>
+</table>
+
+<p><strong>本章目标</strong>：逐一解决这些痛点，让模型从"能用"变成"可控"。</p>
+
+<h3>1.2 三维控制模型</h3>
+
+<pre><code>         temperature (随机性)
+            ↑
+        高发散·有创意
+            |
+            |    模型的行为空间
+            |
+        低确定·可预测──→ max_tokens (长度)
+                         ↓ top_p (候选范围)
+</code></pre>
+
+<hr />
+
+<h2>二、核心抽象：模型参数</h2>
+
+<h3>2.1 关键参数一览</h3>
+
+<p><strong>位置</strong>：<code class="language-python">langchain.chat_models</code> — <code class="language-python">init_chat_model</code></p>
+
+<table>
+<thead>
+<tr><th>参数</th><th>默认值</th><th>作用</th><th>推荐值</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">temperature</code></td><td>0.7</td><td>控制随机性。0 = 确定（每次结果几乎一样），1 = 发散（每次有变化）</td><td>0（分类/提取）、0.3（对话）、0.8（创意写作）</td></tr>
+<tr><td><code class="language-python">max_tokens</code></td><td>4096</td><td>限制模型<strong>返回</strong>的最大 token 数（注意：不是限制输入）</td><td>按需设置，回答越短越省钱</td></tr>
+<tr><td><code class="language-python">top_p</code></td><td>1.0</td><td>核采样：模型只从累计概率达到 top_p 的 token 中选</td><td>0.9~0.95 常用</td></tr>
+<tr><td><code class="language-python">model</code></td><td>必填</td><td>模型名称字符串</td><td><code class="language-python">deepseek-chat</code> / <code class="language-python">gpt-4o</code> 等</td></tr>
+<tr><td><code class="language-python">model_provider</code></td><td>必填</td><td>供应商标识</td><td><code class="language-python">deepseek</code> / <code class="language-python">openai</code> / <code class="language-python">anthropic</code></td></tr>
+</tbody>
+</table>
+
+<p><strong>关键关系</strong>：</p>
+<ul>
+<li><code class="language-python">temperature=0</code> 和 <code class="language-python">top_p=1</code> 不冲突——temperature=0 直接选概率最高的 token，top_p 此时不生效</li>
+<li><code class="language-python">max_tokens</code> 是<strong>硬上限</strong>，模型在生成这么多 token 后强制截断（可能不完整）</li>
+<li>以上三个参数可叠加：每次调用时 <code class="language-python">model.invoke(..., temperature=0.3, max_tokens=100)</code></li>
+</ul>
+
+<h3>2.2 废弃警告</h3>
+
+<p>旧 API（<code class="language-python">langchain.llms.OpenAI()</code>、<code class="language-python">langchain.chat_models.ChatOpenAI()</code>）已不推荐使用。新项目统一使用：</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+</code></pre>
+
+<hr />
+
+<h2>三、动手实验</h2>
+
+<h3>3.1 实验 1：temperature 对比实验</h3>
+
+<p><strong>目标</strong>：同一个 prompt，用 temperature=0、0.5、1.0 各调用 3 次，观察输出差异。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+prompt = "写一句话描述夏日的黄昏，限30字以内。"
+
+print("=" * 50)
+print("实验 1：temperature 对比")
+print("=" * 50)
+
+for temp in [0, 0.5, 1.0]:
+    print(f"\n--- temperature = {temp} ---")
+    for i in range(3):
+        response = model.invoke(prompt, temperature=temp, max_tokens=60)
+        print(f"  第{i+1}次: {response.content.strip()}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>temperature=0 的三次输出<strong>几乎一模一样</strong>——因为模型每次都选概率最高的 token</li>
+<li>temperature=0.5 的三次输出<strong>有变化但不离谱</strong>——既保证质量又有一定多样性</li>
+<li>temperature=1.0 的三次输出<strong>差异最大</strong>——模型有更大的"创作自由"</li>
+<li><code class="language-python">max_tokens=60</code> 确保回复不会太长，不会浪费 token</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 1</h3>
+
+<p><strong>任务</strong>：写一个程序，让用户输入一个问题，然后用三种 temperature（0、0.5、1.0）分别调用模型，并排打印结果。对比三个版本的差异。</p>
+
+<p><strong>提示</strong>：参考实验 1 的循环结构，但改成用一个 <code class="language-python">input()</code> 获取 prompt，然后三次 <code class="language-python">model.invoke()</code> 分别指定 temperature。</p>
+
+<hr />
+
+<h3>3.2 实验 2：Token 计数与成本预估</h3>
+
+<p><strong>目标</strong>：用 <code class="language-python">model.get_num_tokens()</code> 估算每次调用的 token 消耗和成本。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 准备不同长度的消息
+short_msg = "你好"
+long_msg = "请你详细解释一下量子纠缠的原理，包括EPR悖论、贝尔不等式以及近年来的实验验证，用通俗易懂的语言，越详细越好。"
+
+messages_short = [HumanMessage(short_msg)]
+messages_long = [SystemMessage("你是一个物理学教授。"), HumanMessage(long_msg)]
+
+print("=" * 50)
+print("实验 2：Token 计数")
+print("=" * 50)
+
+# 计算输入 token
+tokens_short = model.get_num_tokens_from_messages(messages_short)
+tokens_long = model.get_num_tokens_from_messages(messages_long)
+
+print(f"\n短消息: \"{short_msg}\"")
+print(f"  输入 token 数: {tokens_short}")
+
+print(f"\n长消息: \"{long_msg[:50]}...\"")
+print(f"  输入 token 数: {tokens_long}")
+
+# 发送请求，查看 API 返回的实际用量
+print("\n--- 长消息实际调用 ---")
+response = model.invoke(messages_long, max_tokens=200)
+actual_tokens = response.usage_metadata
+
+print(f"  实际输入 token: {actual_tokens.get('input_tokens', 'N/A')}")
+print(f"  实际输出 token: {actual_tokens.get('output_tokens', 'N/A')}")
+print(f"  实际总 token:   {actual_tokens.get('total_tokens', 'N/A')}")
+
+# 成本估算（DeepSeek 参考价格：输入约 1元/百万token，输出约 2元/百万token）
+if actual_tokens:
+    input_t = actual_tokens.get('input_tokens', 0)
+    output_t = actual_tokens.get('output_tokens', 0)
+    cost = (input_t / 1_000_000) * 1.0 + (output_t / 1_000_000) * 2.0
+    print(f"\n  预估成本: 约 {cost:.6f} 元 (参考价格)")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>中文消息的 token 数比英文字符数多——一个中文字约占 1~2 个 token</li>
+<li><code class="language-python">get_num_tokens_from_messages</code> 给出的是<strong>预估值</strong>，实际以 API 返回的 <code class="language-python">usage_metadata</code> 为准</li>
+<li>即使 <code class="language-python">max_tokens=200</code>，如果回复不到 200 token，实际输出 token 会更少</li>
+<li>成本非常低——单次对话通常不到 0.01 元</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 2</h3>
+
+<p><strong>任务</strong>：写一个"token 计算器"。用户输入一段话，程序打印：</p>
+<ol>
+<li>这段文本的估算 token 数</li>
+<li>如果作为输入，按输入价格估算成本</li>
+<li>如果作为输出，按输出价格估算成本</li>
+</ol>
+
+<p><strong>提示</strong>：<code class="language-python">model.get_num_tokens()</code> 可以估算单个字符串的 token 数（不含消息包装开销）。</p>
+
+<hr />
+
+<h3>3.3 实验 3：bind_tools 初体验</h3>
+
+<p><strong>目标</strong>：用 <code class="language-python">@tool</code> 装饰器定义一个工具，用 <code class="language-python">bind_tools()</code> 绑到模型上，观察模型返回的 <code class="language-python">tool_calls</code>（注意：模型<strong>不执行</strong>工具，只返回调用意图）。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from langchain_core.tools import tool
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 定义工具：一个简单的加法计算器
+@tool
+def add(a: int, b: int) -> int:
+    """计算两个整数的和。参数 a 和 b 都是整数。"""
+    return a + b
+
+# 绑定工具到模型
+model_with_tools = model.bind_tools([add])
+
+print("=" * 50)
+print("实验 3：bind_tools 初体验")
+print("=" * 50)
+
+# 测试 1：普通对话——模型不会调用工具
+print("\n【测试 1】普通对话（不应该触发 tool_calls）")
+response = model_with_tools.invoke([HumanMessage("你好，介绍一下你自己")])
+print(f"  回复: {response.content[:80]}...")
+print(f"  tool_calls: {response.tool_calls}")
+
+# 测试 2：需要计算——模型应该返回 tool_calls
+print("\n【测试 2】需要计算（应该触发 tool_calls）")
+response = model_with_tools.invoke([HumanMessage("123 + 456 等于多少？")])
+print(f"  回复 content: {response.content}")
+print(f"  tool_calls: {response.tool_calls}")
+
+# 测试 3：观察 tool_calls 的详细结构
+if response.tool_calls:
+    print("\n【详细】tool_calls 内部结构：")
+    for tc in response.tool_calls:
+        print(f"    name: {tc['name']}")
+        print(f"    args: {tc['args']}")
+        print(f"    id: {tc['id']}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>测试 1 — 模型判断"自我介绍"不需要工具，<code class="language-python">tool_calls</code> 为空，正常回复</li>
+<li>测试 2 — 模型识别出需要计算，<code class="language-python">content</code> 为空，<code class="language-python">tool_calls</code> 包含函数名 <code class="language-python">add</code> 和参数 <code class="language-python">{"a": 123, "b": 456}</code></li>
+<li><strong>关键理解</strong>：<code class="language-python">bind_tools</code> 只是<strong>声明</strong>了可用工具有哪些——模型决定要不要调用、用什么参数，但<strong>不执行</strong>。执行需要 Agent（第9-10章）</li>
+<li><code class="language-python">tool_calls</code> 是一个列表——模型可以一次请求调用多个工具</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 3</h3>
+
+<p><strong>任务</strong>：定义两个工具——<code class="language-python">multiply(a, b)</code> 和 <code class="language-python">get_current_weather(city)</code>（天气工具返回模拟数据即可）。绑到模型上，然后问模型：</p>
+<ol>
+<li>"24 乘以 15 等于多少？"</li>
+<li>"北京的天气怎么样？"</li>
+<li>"上海天气怎么样？还有 7 乘以 8 等于多少？"</li>
+</ol>
+
+<p>观察每次的 <code class="language-python">tool_calls</code> 内容。第三个问题可能会触发多个 <code class="language-python">tool_calls</code>。</p>
+
+<p><strong>提示</strong>：参考实验 3，用 <code class="language-python">@tool</code> 装饰器定义工具，<code class="language-python">bind_tools</code> 接受列表：<code class="language-python">.bind_tools([multiply, get_current_weather])</code>。</p>
+
+<hr />
+
+<h3>3.4 实验 4：with_structured_output —— 强制 JSON 输出</h3>
+
+<p><strong>目标</strong>：用 Pydantic 定义输出格式，<code class="language-python">with_structured_output()</code> 强制模型按结构返回，不再依赖 prompt 赌博。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from pydantic import BaseModel, Field
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 定义输出结构
+class MovieReview(BaseModel):
+    """电影评价的结构化输出"""
+    title: str = Field(description="电影名称")
+    director: str = Field(description="导演姓名")
+    year: int = Field(description="上映年份")
+    rating: float = Field(description="评分，1-10 分")
+    summary: str = Field(description="一句话评价，50字以内")
+
+# 绑定结构化输出
+structured_model = model.with_structured_output(MovieReview)
+
+print("=" * 50)
+print("实验 4：with_structured_output")
+print("=" * 50)
+
+# 调用——返回的是 Pydantic 对象，不是字符串
+result = structured_model.invoke(
+    "请评价电影《肖申克的救赎》，给出导演、上映年份和评分"
+)
+
+print(f"\n返回类型: {type(result).__name__}")
+print(f"  电影名: {result.title}")
+print(f"  导演:   {result.director}")
+print(f"  年份:   {result.year}")
+print(f"  评分:   {result.rating}")
+print(f"  评价:   {result.summary}")
+
+# 可以直接转 dict 和 json
+print(f"\n转为 dict: {result.model_dump()}")
+print(f"转为 json: {result.model_dump_json(indent=2, ensure_ascii=False)}")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">result</code> 的类型是 <code class="language-python">MovieReview</code>，而不是 <code class="language-python">AIMessage</code> — 模型内部完成了 JSON → Pydantic 的转换</li>
+<li>每个字段都自动填好了，不需要写正则或 json.loads() 去解析</li>
+<li><code class="language-python">.model_dump()</code> 和 <code class="language-python">.model_dump_json()</code> 让你可以方便地序列化结果</li>
+<li>如果模型返回的 JSON 不合法（如字段类型错误），LangChain 会自动重试——这比手动 prompt 工程可靠得多</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 4</h3>
+
+<p><strong>任务</strong>：定义一个 <code class="language-python">ContactInfo</code> Pydantic 模型，包含字段：<code class="language-python">name</code>(str)、<code class="language-python">phone</code>(str)、<code class="language-python">email</code>(str)、<code class="language-python">address</code>(str)。然后用 <code class="language-python">with_structured_output</code> 绑到模型上，让模型从一段自然语言中提取联系人信息。</p>
+
+<p>测试文本：<code class="language-python">"张三的联系方式是：电话13800138000，邮箱zhangsan@example.com，他住在北京市朝阳区建国路100号。"</code></p>
+
+<p><strong>提示</strong>：Pydantic 模型中的 <code class="language-python">Field(description=...)</code> 不是必须的，但加了能帮模型更好地理解字段含义。</p>
+
+<hr />
+
+<h3>3.5 实验 5：回退与缓存</h3>
+
+<p><strong>目标</strong>：用 <code class="language-python">with_fallbacks()</code> 指定备用模型链，用 <code class="language-python">InMemoryCache</code> 缓存相同请求。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from langchain_core.caches import InMemoryCache
+from langchain_core.globals import set_llm_cache
+from dotenv import load_dotenv
+
+load_dotenv()
+
+# 主模型和备用模型
+primary = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+# 如果主模型失败，自动切到 backup
+# backup = init_chat_model(model="gpt-4o", model_provider="openai")
+# 这里演示：用同一个模型当 backup（实际项目应换不同的供应商）
+fallback_model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+model_with_fallback = primary.with_fallbacks([fallback_model])
+
+# 设置全局缓存
+set_llm_cache(InMemoryCache())
+
+print("=" * 50)
+print("实验 5：回退与缓存")
+print("=" * 50)
+
+# 测试缓存：同一个 prompt 调两次
+print("\n【测试缓存】同一个问题问两次，观察速度差异")
+import time
+
+prompt = "用一句话解释什么是机器学习。"
+
+# 第一次调用（无缓存）
+start = time.time()
+response1 = model_with_fallback.invoke(prompt)
+elapsed1 = time.time() - start
+print(f"  第1次: {response1.content[:60]}...")
+print(f"  耗时: {elapsed1:.2f}秒")
+
+# 第二次调用（命中缓存——几乎是瞬间返回）
+start = time.time()
+response2 = model_with_fallback.invoke(prompt)
+elapsed2 = time.time() - start
+print(f"  第2次: {response2.content[:60]}...")
+print(f"  耗时: {elapsed2:.2f}秒")
+
+if elapsed2 < elapsed1 * 0.5:
+    print(f"\n  缓存命中！第2次比第1次快 {elapsed1/elapsed2:.1f} 倍")
+
+print("\n【关于 with_fallbacks】")
+print("在开发环境中，主模型和备用模型都正常工作，fallback 不会被触发。")
+print("在生产环境中，如果主模型 API 超时或返回错误，会自动切到备用模型。")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>第2次调用明显快于第1次——因为缓存命中了完全相同的 prompt，模型没被真正调用</li>
+<li><code class="language-python">InMemoryCache</code> 是进程内的，重启程序缓存就没了。生产环境可用 Redis 等持久化缓存</li>
+<li><code class="language-python">with_fallbacks</code> 的机制是：按顺序尝试，第一个成功就返回，全部失败才报错</li>
+<li>缓存 key 默认基于 prompt 文本——同样的问题会被缓存，但不同的 wording 不会命中</li>
+</ol>
+
+<hr />
+
+<h3>动手练习 5</h3>
+
+<p><strong>任务</strong>：设计一个"温度大比拼"的交互式程序。用户输入一句话，程序用 temperature=0、0.3、0.6、1.0 四个值分别调用模型，用 <code class="language-python">max_tokens=80</code> 控制长度。输出格式：</p>
+
+<pre><code>你: &lt;用户输入&gt;
+temp=0.0: &lt;回复&gt;
+temp=0.3: &lt;回复&gt;
+temp=0.6: &lt;回复&gt;
+temp=1.0: &lt;回复&gt;
+</code></pre>
+
+<p><strong>提示</strong>：循环四次 <code class="language-python">for temp in [0, 0.3, 0.6, 1.0]</code>，每次 <code class="language-python">.invoke()</code> 时传入 <code class="language-python">temperature=temp, max_tokens=80</code>。</p>
+
+<hr />
+
+<h2>四、总结回顾</h2>
+
+<pre><code>┌──────────────────────────────────────────────────────────┐
+│                    模型控制四维空间                       │
+├─────────────┬────────────────────────────────────────────┤
+│ 随机性       │ temperature=0(确定) ←→ 1(发散)            │
+│ 长度         │ max_tokens 控制回复长度，降成本            │
+│ 工具调用     │ bind_tools() 声明工具，模型返回 tool_calls │
+│ 结构化输出   │ with_structured_output() 强制 Pydantic     │
+├─────────────┼────────────────────────────────────────────┤
+│ 可靠性       │ with_fallbacks() 自动切备用模型             │
+│ 效率         │ InMemoryCache 缓存相同请求                  │
+│ 成本估算     │ get_num_tokens_from_messages()              │
+└─────────────┴────────────────────────────────────────────┘
+</code></pre>
+
+<p><strong>核心口诀</strong>：</p>
+
+<pre><code>温度零是确定性，温度一是创造型
+Token 计数估成本，max_tokens 控长度
+bind_tools 声明工具，模型决定调不调
+structured_output 强制格式，Pydantic 自动解析
+fallback 链上保底，InMemoryCache 省时省钱
+</code></pre>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead>
+<tr><th>文件</th><th>内容</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-02-模型.md</code></td><td>本教程</td></tr>
+<tr><td><code class="language-python">LangChain-02-模型.html</code></td><td>飞书可复制版本</td></tr>
+<tr><td><code class="language-python">练习题.ipynb</code></td><td>本章练习题（Jupyter Notebook）</td></tr>
+<tr><td><code class="language-python">练习题.html</code></td><td>练习题飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>下一步</strong>：第3章《提示词》将深入 PromptTemplate、ChatPromptTemplate、Few-shot 学习和示例选择器。掌握了模型参数，下一步是学会<strong>构建高质量 prompt</strong>。</p>
+</blockquote>
+
+</body>
+</html>

@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>LangChain 流式输出与 Callbacks</title>
+<style>
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+    max-width: 960px; margin: 40px auto; padding: 0 24px;
+    line-height: 1.8; color: #1f2328; font-size: 15px;
+  }
+  h1 { font-size: 28px; font-weight: 700; margin: 32px 0 16px; padding-bottom: 8px; border-bottom: 2px solid #d0d7de; }
+  h2 { font-size: 22px; font-weight: 600; margin: 28px 0 12px; padding-bottom: 6px; border-bottom: 1px solid #e8ecf0; }
+  h3 { font-size: 18px; font-weight: 600; margin: 22px 0 10px; }
+  h4 { font-size: 16px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 0 0 14px; }
+  pre { background: #f6f8fa; border: 1px solid #d0d7de; border-radius: 6px; padding: 16px; overflow-x: auto; margin: 0 0 16px; line-height: 1.5; }
+  code { font-family: "Fira Code", "Consolas", "Monaco", "Courier New", monospace; font-size: 13px; }
+  pre code { background: none; padding: 0; }
+  table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+  th, td { border: 1px solid #d0d7de; padding: 8px 14px; text-align: left; }
+  th { background: #f6f8fa; font-weight: 600; }
+  tr:nth-child(even) td { background: #f8f9fa; }
+  blockquote { border-left: 4px solid #0969da; margin: 0 0 16px; padding: 8px 16px; color: #656d76; background: #f6f8fa; border-radius: 0 4px 4px 0; }
+  ul, ol { margin: 0 0 14px; padding-left: 24px; }
+  li { margin-bottom: 4px; }
+  strong { font-weight: 600; }
+  hr { border: none; border-top: 1px solid #e8ecf0; margin: 32px 0; }
+  a { color: #0969da; }
+</style>
+</head>
+<body>
+
+<h1>LangChain 流式输出与 Callbacks</h1>
+
+<blockquote>
+<p>基于 LangChain 1.x+ / Python 3.14。使用 DeepSeek 作为模型提供商，<code class="language-python">uv</code> 作为包管理器。本章聚焦两个关联主题：<strong>流式输出</strong>（让用户体验"打字机"效果）和 <strong>Callbacks</strong>（在 LLM 调用的关键节点插入自定义逻辑）。</p>
+</blockquote>
+
+<hr />
+
+<h2>一、为什么需要流式输出</h2>
+
+<h3>1.1 同步调用 vs 流式调用</h3>
+
+<p>先看两种调用方式的区别：</p>
+
+<table>
+<thead>
+<tr><th>维度</th><th><code class="language-python">model.invoke()</code></th><th><code class="language-python">model.stream()</code></th></tr>
+</thead>
+<tbody>
+<tr><td>返回时机</td><td>等模型生成完<strong>全部 token</strong></td><td>每生成一个 token 就 yield</td></tr>
+<tr><td>用户感知</td><td>长时间空白，然后一次性出现</td><td>"打字机"效果，逐字展示</td></tr>
+<tr><td>内存开销</td><td>需要缓存完整回复</td><td>逐 chunk 处理，内存友好</td></tr>
+<tr><td>适用场景</td><td>批量处理、离线分析</td><td>聊天 UI、实时交互</td></tr>
+</tbody>
+</table>
+
+<p><strong>一句话</strong>：<code class="language-python">invoke()</code> 等结果，<code class="language-python">stream()</code> 追过程。</p>
+
+<h3>1.2 流式输出的本质</h3>
+
+<pre><code>model.stream("你好")
+  → yield chunk1: AIMessageChunk(content="你")
+  → yield chunk2: AIMessageChunk(content="好")
+  → yield chunk3: AIMessageChunk(content="，")
+  → yield chunk4: AIMessageChunk(content="有")
+  ... (每个 chunk 携带增量 token)
+  → yield chunkN: AIMessageChunk(content="")  # 空内容表示结束
+</code></pre>
+
+<p>每个 chunk 是 <code class="language-python">AIMessageChunk</code> 对象，通过 <code class="language-python">.content</code> 拿到当前这个 token。</p>
+
+<hr />
+
+<h2>二、核心 API</h2>
+
+<h3>2.1 <code class="language-python">.stream()</code> -- 同步流式</h3>
+
+<pre><code class="language-python"># 返回一个迭代器，每次 yield 一个 AIMessageChunk
+for chunk in model.stream(messages):
+    print(chunk.content, end="", flush=True)
+</code></pre>
+
+<h3>2.2 <code class="language-python">.astream()</code> -- 异步流式</h3>
+
+<pre><code class="language-python"># 返回一个异步迭代器，适合 FastAPI SSE 场景
+async for chunk in model.astream(messages):
+    yield chunk.content
+</code></pre>
+
+<h3>2.3 <code class="language-python">stream_mode</code> -- 控制粒度</h3>
+
+<p>用于 Agent/Chain 的流式，决定每次 yield 什么级别的数据：</p>
+
+<table>
+<thead>
+<tr><th>stream_mode</th><th>每次 yield 的内容</th><th>典型用途</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">"values"</code></td><td>当前完整状态（所有消息）</td><td>获取最新的完整消息列表</td></tr>
+<tr><td><code class="language-python">"messages"</code></td><td>新产生的消息（含 tool_calls）</td><td>流式渲染 Agent 的思考和输出</td></tr>
+<tr><td><code class="language-python">"updates"</code></td><td>本次更新的数据（仅增量）</td><td>最小粒度，只看变化</td></tr>
+<tr><td><code class="language-python">"events"</code></td><td>事件对象（最细粒度）</td><td>调试和监控</td></tr>
+<tr><td><code class="language-python">"custom"</code></td><td>用户自定义 yield</td><td>灵活的数据出口</td></tr>
+</tbody>
+</table>
+
+<h3>2.4 <code class="language-python">.astream_events()</code> -- 最细粒度</h3>
+
+<p>不限于模型输出，而是捕获整个链的<strong>所有内部事件</strong>（LLM 调用开始/结束、工具执行开始/结束等）。</p>
+
+<hr />
+
+<h2>三、动手实验 1：Token 级流式 -- 打字机效果</h2>
+
+<p><strong>目标</strong>：体验 <code class="language-python">.stream()</code> 逐 token 输出的效果，理解 chunk 结构。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from dotenv import load_dotenv
+import time
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+print("=" * 50)
+print("实验 1：流式输出 — 打字机效果")
+print("=" * 50)
+
+messages = [
+    SystemMessage("你是一个有文采的助手。"),
+    HumanMessage("请用三句话介绍杭州西湖。"),
+]
+
+# 同步非流式（invoke）对照
+print("\n【invoke 方式 — 等全部生成完才输出】")
+start = time.time()
+response = model.invoke(messages)
+elapsed = time.time() - start
+print(response.content)
+print(f"  （耗时 {elapsed:.2f}s，一次性返回）\n")
+
+# 输入回车后开始流式演示
+input("按 Enter 开始流式输出...")
+
+# 流式调用
+print("\n【stream 方式 — 逐 token 输出】")
+print("-" * 40)
+start = time.time()
+first_token_time = None
+token_count = 0
+
+for chunk in model.stream(messages):
+    if chunk.content:  # 有些 chunk 可能 content 为空
+        if first_token_time is None:
+            first_token_time = time.time() - start
+            print(f"\n[首token延迟: {first_token_time:.3f}s]")
+        print(chunk.content, end="", flush=True)
+        token_count += 1
+
+total_time = time.time() - start
+print(f"\n  （总耗时 {total_time:.2f}s，首token延迟 {first_token_time:.3f}s，共 {token_count} 个chunk）")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">invoke()</code> 等待约 2-3 秒后一次性输出全部内容</li>
+<li><code class="language-python">stream()</code> 几乎立即输出第一个 token（首 token 延迟 &lt; 1s），然后逐字打印</li>
+<li>每个 chunk 的 <code class="language-python">.content</code> 通常是一个 token（可能是一个字、一个词或标点）</li>
+<li>用户感知差异巨大 -- 流式比非流式"快"得多（尽管总耗时类似）</li>
+</ol>
+
+<hr />
+
+<h2>四、动手实验 2：stream_mode 对比</h2>
+
+<p><strong>目标</strong>：用同一个 Agent chain，对比 <code class="language-python">"values"</code> / <code class="language-python">"updates"</code> / <code class="language-python">"messages"</code> 三种 stream_mode 的输出差异。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.tools import tool
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# 定义一个简单工具
+@tool
+def get_weather(city: str) -> str:
+    """查询指定城市的天气。"""
+    weather_data = {
+        "北京": "晴，25°C，微风",
+        "上海": "多云，28°C，东南风3级",
+        "杭州": "阵雨，22°C，东北风2级",
+    }
+    return weather_data.get(city, f"未找到 {city} 的天气信息")
+
+# 创建 Agent
+from langgraph.prebuilt import create_react_agent
+agent = create_react_agent(model, [get_weather])
+
+print("=" * 50)
+print("实验 2：stream_mode 对比")
+print("=" * 50)
+
+def demo_stream_mode(mode_name, stream_mode):
+    """演示一种 stream_mode 的输出"""
+    print(f"\n{'=' * 40}")
+    print(f"  stream_mode = '{mode_name}'")
+    print("=" * 40)
+
+    events = []
+    for event in agent.stream(
+        {"messages": [HumanMessage("杭州和北京今天天气如何？")]},
+        stream_mode=stream_mode,
+    ):
+        events.append(event)
+        if isinstance(event, dict):
+            keys = list(event.keys())
+            print(f"  event keys: {keys}")
+        elif hasattr(event, "__class__"):
+            print(f"  event type: {event.__class__.__name__}")
+
+    print(f"\n  共 {len(events)} 个事件")
+
+demo_stream_mode("values", "values")
+demo_stream_mode("updates", "updates")
+demo_stream_mode("messages", "messages")
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">"values"</code> 模式 -- 每个事件携带<strong>当前完整对话状态</strong>，key 为 <code class="language-python">"messages"</code>，包含所有消息</li>
+<li><code class="language-python">"updates"</code> 模式 -- 每个事件仅包含<strong>本次新增</strong>的数据，粒度更细</li>
+<li><code class="language-python">"messages"</code> 模式 -- LLM 吐 token 时逐消息推送，适合做打字机 UI</li>
+</ol>
+
+<hr />
+
+<h2>五、动手实验 3：BaseCallbackHandler -- 自定义回调</h2>
+
+<p><strong>目标</strong>：继承 <code class="language-python">BaseCallbackHandler</code>，实现一个 <code class="language-python">TokenCounter</code> 回调来统计 token 消耗。</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import SystemMessage, HumanMessage
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.tools import tool
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+# ============================================================
+# 自定义回调处理器：Token 计数器 + 耗时统计
+# ============================================================
+class MonitorCallback(BaseCallbackHandler):
+    """监控每次 LLM 调用的 token 消耗和耗时。"""
+
+    def __init__(self):
+        self.total_prompt_tokens = 0
+        self.total_completion_tokens = 0
+        self.total_tokens = 0
+        self.llm_call_count = 0
+        self.tool_call_count = 0
+        self.chain_call_count = 0
+
+    def on_llm_start(self, serialized, prompts, **kwargs):
+        self.llm_call_count += 1
+        print(f"\n  [LLM Start] 第 {self.llm_call_count} 次 LLM 调用")
+        if prompts:
+            first_msg = str(prompts[0])[:80]
+            print(f"    首条消息预览: {first_msg}...")
+
+    def on_llm_end(self, response, **kwargs):
+        if hasattr(response, "llm_output") and response.llm_output:
+            usage = response.llm_output.get("token_usage", {})
+            prompt_tokens = usage.get("prompt_tokens", 0)
+            completion_tokens = usage.get("completion_tokens", 0)
+            total = usage.get("total_tokens", 0)
+
+            self.total_prompt_tokens += prompt_tokens
+            self.total_completion_tokens += completion_tokens
+            self.total_tokens += total
+
+            print(f"  [LLM End]   Prompt: {prompt_tokens} | Completion: {completion_tokens} | Total: {total}")
+
+    def on_llm_error(self, error, **kwargs):
+        print(f"  [LLM Error] {error}")
+
+    def on_tool_start(self, serialized, input_str, **kwargs):
+        self.tool_call_count += 1
+        tool_name = serialized.get("name", "unknown")
+        print(f"  [Tool Start] 工具 '{tool_name}' 被调用，输入: {input_str}")
+
+    def on_tool_end(self, output, **kwargs):
+        print(f"  [Tool End]   返回: {str(output)[:80]}")
+
+    def on_chain_start(self, serialized, inputs, **kwargs):
+        self.chain_call_count += 1
+        chain_name = serialized.get("name", "unknown") if serialized else "unknown"
+        print(f"  [Chain Start] '{chain_name}'")
+
+    def print_summary(self):
+        print("\n" + "=" * 50)
+        print("监控总结")
+        print("=" * 50)
+        print(f"  LLM 调用次数:   {self.llm_call_count}")
+        print(f"  工具调用次数:   {self.tool_call_count}")
+        print(f"  Chain 调用次数: {self.chain_call_count}")
+        print(f"  Prompt tokens:  {self.total_prompt_tokens}")
+        print(f"  Completion:     {self.total_completion_tokens}")
+        print(f"  总 tokens:      {self.total_tokens}")
+        cost = (self.total_prompt_tokens * 0.14 + self.total_completion_tokens * 0.28) / 1_000_000
+        print(f"  估算成本:       ${cost:.6f}")
+
+# ============================================================
+# 定义工具
+# ============================================================
+@tool
+def search_knowledge(query: str) -> str:
+    """搜索知识库获取信息。"""
+    db = {
+        "LangChain": "LangChain 是一个用于构建 LLM 应用的编排框架，支持 chain、agent、retriever 等核心抽象。",
+        "DeepSeek": "DeepSeek 是深度求索公司开发的大语言模型，具有优秀的代码能力和多语言支持。",
+        "Python": "Python 是一种高级编程语言，以其简洁语法和丰富的生态著称。",
+    }
+    return db.get(query, f"未找到关于 '{query}' 的信息")
+
+@tool
+def calculator(expression: str) -> str:
+    """计算数学表达式，支持加减乘除和括号。"""
+    try:
+        result = eval(expression, {"__builtins__": {}}, {})
+        return f"计算结果: {expression} = {result}"
+    except Exception as e:
+        return f"计算错误: {e}"
+
+from langgraph.prebuilt import create_react_agent
+
+print("=" * 50)
+print("实验 3：自定义 Callback — 监控 Agent 全过程")
+print("=" * 50)
+
+monitor = MonitorCallback()
+agent = create_react_agent(model, [search_knowledge, calculator])
+
+response = agent.invoke(
+    {"messages": [HumanMessage("请用 search_knowledge 工具查一下 LangChain 是什么，然后用 calculator 计算 256 * 128")]},
+    config={"callbacks": [monitor]},
+)
+
+final_msg = response["messages"][-1]
+print(f"\n{'=' * 50}")
+print(f"最终回复: {final_msg.content[:150]}...")
+
+monitor.print_summary()
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li>每个关键事件都有日志输出 -- <code class="language-python">on_llm_start</code> / <code class="language-python">on_llm_end</code> / <code class="language-python">on_tool_start</code> / <code class="language-python">on_tool_end</code></li>
+<li>LLM 被多次调用（至少一次纯回复 + 中间决策用）</li>
+<li>工具调用前后有明确标记</li>
+<li>监控总结能看到精确的 token 消耗和估算成本</li>
+</ol>
+
+<hr />
+
+<h2>六、动手实验 4：astream_events() -- 全事件流监控</h2>
+
+<p><strong>目标</strong>：使用 <code class="language-python">.astream_events()</code> 捕获 Agent 的<strong>所有内部事件</strong>，用于调试面板或实时日志。</p>
+
+<pre><code class="language-python">import asyncio
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from langchain_core.tools import tool
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+@tool
+def get_time(location: str) -> str:
+    """获取指定地点的当前时间（模拟）。"""
+    return f"{location} 当前时间: 2025-01-15 14:30:00"
+
+from langgraph.prebuilt import create_react_agent
+agent = create_react_agent(model, [get_time])
+
+async def monitor_agent():
+    print("=" * 50)
+    print("实验 4：astream_events() — 全事件流监控")
+    print("=" * 50)
+
+    event_types = {}
+
+    async for event in agent.astream_events(
+        {"messages": [HumanMessage("请查一下北京现在几点了")]},
+        version="v2",
+    ):
+        event_name = event.get("event", event.get("name", "unknown"))
+        event_types[event_name] = event_types.get(event_name, 0) + 1
+
+        if event_name in ("on_chat_model_start", "on_chat_model_stream", "on_chat_model_end",
+                          "on_tool_start", "on_tool_end"):
+            print(f"  [{event_name}]")
+            if event_name == "on_chat_model_stream":
+                chunk = event.get("data", {}).get("chunk", None)
+                if chunk and chunk.content:
+                    print(f"    chunk: {chunk.content}")
+
+    print("\n" + "=" * 50)
+    print("事件统计")
+    print("=" * 50)
+    for evt, count in sorted(event_types.items()):
+        print(f"  {evt}: {count} 次")
+
+asyncio.run(monitor_agent())
+</code></pre>
+
+<p><strong>运行后观察</strong>：</p>
+<ol>
+<li><code class="language-python">astream_events()</code> 可以捕获 chain_start、chain_end、llm_start、llm_stream、llm_end、tool_start、tool_end 等十几种事件</li>
+<li><code class="language-python">on_chat_model_stream</code> 事件逐个携带 token -- 这是流式 UI 的最佳数据源</li>
+<li>可以看到 Agent 内部"思考→调工具→再思考→回复"的完整链条</li>
+</ol>
+
+<hr />
+
+<h2>七、get_openai_callback() -- Token 监控上下文管理器</h2>
+
+<p>对于不需要自定义精确回调、只想快速获取 token 消耗的场景，LangChain 提供了更简洁的方式：</p>
+
+<pre><code class="language-python">from langchain.chat_models import init_chat_model
+from langchain_core.messages import HumanMessage
+from langchain_community.callbacks import get_openai_callback
+from dotenv import load_dotenv
+
+load_dotenv()
+model = init_chat_model(model="deepseek-chat", model_provider="deepseek")
+
+print("=" * 50)
+print("get_openai_callback() — 简易 Token 监控")
+print("=" * 50)
+
+with get_openai_callback() as cb:
+    response = model.invoke([HumanMessage("请用 100 字介绍人工智能的发展历史。")])
+    print(f"回复: {response.content[:80]}...")
+    print(f"\ntoken 统计:")
+    print(f"  总 tokens: {cb.total_tokens}")
+    print(f"  总花费: ${cb.total_cost:.6f}")
+    print(f"  成功请求: {cb.successful_requests}")
+</code></pre>
+
+<p><strong>注意</strong>：<code class="language-python">get_openai_callback</code> 对 DeepSeek 兼容性有限，建议在生产环境使用自定义 <code class="language-python">BaseCallbackHandler</code>。</p>
+
+<hr />
+
+<h3>动手练习</h3>
+
+<p><strong>练习 1</strong>：修改实验 1 的流式代码，在打字机输出的同时，显示一个实时计数器 <code class="language-python">[已输出 X 个 chunk]</code>，在每打印完 10 个 chunk 时把计数器更新到行首。</p>
+
+<p><strong>练习 2</strong>：给 <code class="language-python">MonitorCallback</code> 添加一个新方法 <code class="language-python">on_tool_error()</code>，当工具执行出错时打印红色警告（使用 ANSI 转义码 <code class="language-python">\033[91m...\033[0m</code>）。</p>
+
+<p><strong>练习 3</strong>：结合 <code class="language-python">.stream()</code> 和 <code class="language-python">StreamingResponse</code>，写一个最简单的 FastAPI 端点 <code class="language-python">/chat</code>，用 SSE 流式返回模型回复（需要安装 <code class="language-python">fastapi</code> 和 <code class="language-python">uvicorn</code>）。</p>
+
+<hr />
+
+<h2>总结</h2>
+
+<pre><code>┌─────────────────────────────────────────────────────────────┐
+│                      流式输出 vs 回调                        │
+├──────────────────────┬──────────────────────────────────────┤
+│ .stream()            │ 逐 token 输出，打字机效果              │
+│ .astream()           │ 异步流式，适合 FastAPI SSE             │
+│ stream_mode          │ 控制粒度: values/updates/messages      │
+│ .astream_events()   │ 最细粒度，捕获所有内部事件             │
+│ BaseCallbackHandler  │ 自定义回调基类，hook 关键节点          │
+│ get_openai_callback()│ 快速 token 统计（开发调试用）          │
+└──────────────────────┴──────────────────────────────────────┘
+</code></pre>
+
+<p><strong>核心口诀</strong>：</p>
+<ul>
+<li>用户要打字机 → <code class="language-python">.stream()</code> / <code class="language-python">.astream()</code></li>
+<li>调试要监控 → <code class="language-python">.stream(stream_mode="events")</code> / <code class="language-python">.astream_events()</code></li>
+<li>统计要回调 → <code class="language-python">BaseCallbackHandler</code></li>
+<li>部署要 SSE → <code class="language-python">.astream()</code> + <code class="language-python">StreamingResponse</code></li>
+</ul>
+
+<hr />
+
+<h2>文件索引</h2>
+
+<table>
+<thead>
+<tr><th>文件</th><th>内容</th></tr>
+</thead>
+<tbody>
+<tr><td><code class="language-python">LangChain-12-流式输出与Callbacks.md</code></td><td>本教程</td></tr>
+<tr><td><code class="language-python">LangChain-12-流式输出与Callbacks.html</code></td><td>飞书可复制版本</td></tr>
+<tr><td><code class="language-python">练习题.ipynb</code></td><td>本章练习题（Jupyter Notebook）</td></tr>
+<tr><td><code class="language-python">练习题.html</code></td><td>练习题飞书可复制版本</td></tr>
+</tbody>
+</table>
+
+<hr />
+
+<blockquote>
+<p><strong>下一步</strong>：第13章《结构化输出》将深入 <code class="language-python">with_structured_output()</code>、<code class="language-python">PydanticOutputParser</code> 等技术，让模型返回<strong>可编程处理的 JSON 对象</strong>，而非自由文本。</p>
+</blockquote>
+
+</body>
+</html>
